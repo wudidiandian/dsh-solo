@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../config/host_kind.dart';
 import '../l10n/app_l10n.dart';
 import '../protocol/envelope.dart';
 import '../relay/relay_client.dart';
@@ -24,8 +25,10 @@ class SessionEntry {
   final String? model;
   final String? updatedAt;
 
-  /// 手机端创建（拥有删除能力句柄）= true；电脑端 dsh 创建 = false
+  /// 旧插件以删除权限标识手机创建的会话。桥接会话可单独提供来源。
   final bool deletable;
+  final String? origin;
+  final String? desktop;
 
   const SessionEntry({
     required this.id,
@@ -33,6 +36,8 @@ class SessionEntry {
     this.model,
     this.updatedAt,
     this.deletable = false,
+    this.origin,
+    this.desktop,
   });
 
   factory SessionEntry.from(Object? j) {
@@ -45,12 +50,15 @@ class SessionEntry {
         model: (m['model'] ?? m['modelId'])?.toString(),
         updatedAt: m['updatedAt']?.toString(),
         deletable: m['deletable'] == true,
+        origin: m['origin']?.toString(),
+        desktop: m['desktop']?.toString(),
       );
     }
     return SessionEntry(id: j.toString());
   }
 
   String get displayTitle => (title == null || title!.isEmpty) ? id : title!;
+  bool get fromPhone => origin == null ? deletable : origin == 'phone';
 }
 
 class ProjectEntry {
@@ -174,13 +182,14 @@ class AppState extends ChangeNotifier {
         'deviceId': id,
         'name': '',
       });
-      if (!identical(client, c)) return;
+      if (!identical(client, c) || deviceId != id) return;
       final p = resp.payloadMap;
       final result = p['result'];
       final key = p['ok'] == true && result is Map
           ? result['deviceKey']?.toString()
           : null;
-      if (key != null && key.isNotEmpty) {
+      if (key != null && key.isNotEmpty && result['deviceId'] == id) {
+        c.useDeviceKey(key);
         deviceRegistered = true;
         onDeviceKeyReceived?.call(key);
       }
@@ -239,6 +248,8 @@ class AppState extends ChangeNotifier {
 
   /// 宿主版本与能力表（agent.snapshot 携带；旧版插件无此字段时保持空）
   String? hostVersion;
+  HostKind? hostKind;
+  void Function(HostKind?)? onHostKindChanged;
   Map<String, dynamic> hostCapabilities = {};
 
   /// 能力是否被宿主明确关闭（仅显式 false 才降级；缺省/未知键保持原有行为，
@@ -481,6 +492,13 @@ class AppState extends ChangeNotifier {
       case MsgType.agentSnapshot:
         final p = env.payloadMap;
         hostVersion = p['hostVersion']?.toString();
+        if (client?.isEndToEndEncrypted == true) {
+          final kind = HostKind.fromSnapshot(p);
+          if (kind != hostKind) {
+            hostKind = kind;
+            onHostKindChanged?.call(kind);
+          }
+        }
         hostCapabilities = p['capabilities'] is Map
             ? Map<String, dynamic>.from(p['capabilities'] as Map)
             : {};
@@ -654,6 +672,9 @@ class AppState extends ChangeNotifier {
     checkingDesktop = false;
     desktopError = null;
     relayStatus = RelayStatus.idle;
+    hostKind = null;
+    hostCapabilities = {};
+    hostVersion = null;
     relayError = null;
     if (changedDevice) {
       models = [];
@@ -677,6 +698,7 @@ class AppState extends ChangeNotifier {
       relayStatus = s;
       relayError = detail;
       if (s != RelayStatus.open) {
+        hostKind = null;
         _connectionEpoch++;
         agentOnline = false;
         desktopError = null;
@@ -787,6 +809,46 @@ class AppState extends ChangeNotifier {
         .toList();
   }
 
+  Future<dynamic> desktopAction(String action, {String? id, String? text, String? operationId}) async {
+    final c = client;
+    final capability = switch (action) {
+      'session.sync' => action,
+      'session.queue' || 'session.dismiss_wait' => 'session.queue',
+      _ => 'session.archive',
+    };
+    if (c == null || hostCapabilities[capability] != true) {
+      throw StateError(AppL10n.i.desktopUnavailable);
+    }
+    await _ensureDesktop(c);
+    final response = await c.rpc(action, {
+      'sessionId': ?id,
+      'prompt': ?text,
+      'operationId': ?operationId,
+    }, sessionId: id);
+    if (!identical(c, client)) throw StateError(AppL10n.i.desktopUnavailable);
+    final p = response.payloadMap;
+    if (p['ok'] != true) throw StateError(p['error'] ?? AppL10n.i.unknownError);
+    return p['result'];
+  }
+
+  Future<String> forkSession(String sessionId) async {
+    final c = client;
+    if (c == null || hostCapabilities['session.fork'] != true) {
+      throw StateError('Session fork unavailable');
+    }
+    await _ensureDesktop(c);
+    final reply = await c.rpc('session.fork', {'sessionId': sessionId},
+        sessionId: sessionId);
+    final payload = reply.payloadMap;
+    final result = payload['result'];
+    final id = result is Map ? result['sessionId'] : null;
+    if (!identical(c, client) || payload['ok'] != true ||
+        id is! String || id.isEmpty || id == sessionId) {
+      throw StateError(payload['error'] ?? 'Session fork failed');
+    }
+    return id;
+  }
+
   Future<Envelope> sendPrompt(
     String text, {
     String? sessionId,
@@ -851,6 +913,17 @@ class AppState extends ChangeNotifier {
   void applyCached(String sessionId, List<Envelope> events) {
     _mergeHistory(sessionId, events);
     notifyListeners();
+  }
+
+  void reconcileDesktopTail(String sid, List<Envelope> page, Envelope? oldTail) {
+    final list = _events[sid];
+    if (list == null || oldTail == null || !identical(list.lastOrNull, oldTail) ||
+        page.isEmpty || page.last.payloadMap['historyEpoch'] != 'host-v1' ||
+        page.last.seqId == null || oldTail.seqId != page.last.seqId! + 1 ||
+        oldTail.payloadMap['kind'] != 'turn/end') return;
+    final data = oldTail.payloadMap['data'];
+    final reason = data is Map ? data['reason'] : null;
+    if (reason is Map && reason['kind'] == 'aborted') list.removeLast();
   }
 
   void _mergeHistory(String sessionId, List<Envelope> incoming) {
@@ -955,6 +1028,8 @@ class AppState extends ChangeNotifier {
           model: old.model,
           updatedAt: old.updatedAt,
           deletable: old.deletable,
+          origin: old.origin,
+          desktop: old.desktop,
         );
         notifyListeners();
       }

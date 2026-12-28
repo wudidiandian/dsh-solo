@@ -3,6 +3,7 @@
 /// 多工作站：每个 AppConfig 对应一台电脑的配对，经 workstation_store
 /// 存入系统安全存储；load() 返回当前活动工作站，save() 原位更新或新建。
 import 'defaults.dart';
+import 'host_kind.dart';
 import 'workstation_store.dart';
 
 class AppConfig {
@@ -10,6 +11,7 @@ class AppConfig {
     required this.relayUrl,
     required this.deviceToken,
     this.modelId,
+    this.hostKind,
     this.encryptionKey,
     this.stationId,
     this.stationName,
@@ -23,6 +25,7 @@ class AppConfig {
 
   /// 手机端选中的模型 id（App 重启后恢复；空 = 用宿主默认模型）
   String? modelId;
+  HostKind? hostKind;
 
   /// 所属工作站 id / 显示名（null = 尚未入库，save 时新建）
   String? stationId;
@@ -39,6 +42,7 @@ class AppConfig {
     'deviceToken': deviceToken,
     if (encryptionKey != null) 'encryptionKey': encryptionKey,
     if (modelId != null) 'modelId': modelId,
+    if (hostKind != null) 'hostKind': hostKind!.id,
     if (deviceId != null) 'deviceId': deviceId,
     if (deviceRegistered) 'deviceRegistered': true,
   };
@@ -52,6 +56,7 @@ class AppConfig {
           ? j['deviceToken'].toString()
           : '',
       modelId: j['modelId']?.toString(),
+      hostKind: HostKind.parse(j['hostKind']),
       encryptionKey: j['encryptionKey']?.toString(),
       deviceId: j['deviceId']?.toString(),
       deviceRegistered: j['deviceRegistered'] == true,

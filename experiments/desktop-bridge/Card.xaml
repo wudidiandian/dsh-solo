@@ -1,0 +1,64 @@
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ Margin="7,0" Background="White" CornerRadius="16" BorderBrush="#DFE6F1" BorderThickness="1" Padding="20,18">
+ <StackPanel>
+  <DockPanel>
+   <Image DockPanel.Dock="Left" Name="Logo" Width="40" Height="40" Margin="0,0,12,0"/>
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <Button Name="Refresh" Content="刷新" Margin="0,0,6,0"/>
+    <Button Name="Login" Content="登录"/>
+   </StackPanel>
+   <StackPanel VerticalAlignment="Center">
+    <TextBlock Name="Brand" FontSize="19" FontWeight="Bold"/>
+    <TextBlock Name="Detail" FontSize="12" Foreground="#66748A"/>
+   </StackPanel>
+  </DockPanel>
+  <DockPanel Margin="0,10,0,6">
+   <Button Name="AgentView" DockPanel.Dock="Right" Content="打开 CLI 会话" Padding="8,5" FontSize="12" Visibility="Collapsed"
+           ToolTip="打开 Antigravity Agent View 查看 CLI 历史。与桌面 App 的会话独立。"/>
+   <TextBlock Name="Status" Foreground="#355495" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap">正在检测本机客户端…</TextBlock>
+  </DockPanel>
+  <TextBlock Name="Scope" Foreground="#5B6880" FontSize="12" Margin="0,0,0,10" TextWrapping="Wrap"/>
+  <StackPanel Name="Options">
+   <DockPanel Margin="0,0,0,6">
+    <Button DockPanel.Dock="Right" Name="Add" Content="＋ 添加文件夹" Padding="9,5"/>
+    <Button DockPanel.Dock="Right" Name="ToggleAll" Content="全选" Padding="9,5" Margin="0,0,6,0" IsEnabled="False"/>
+    <TextBlock Name="Count" VerticalAlignment="Center" FontWeight="SemiBold">共享项目</TextBlock>
+   </DockPanel>
+   <Border Background="#F6F8FC" CornerRadius="8" Padding="8,6">
+    <ScrollViewer Height="106" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Name="Folders"/>
+    </ScrollViewer>
+   </Border>
+   <DockPanel Margin="0,12,0,12">
+    <ComboBox Name="Node" DockPanel.Dock="Right" SelectedIndex="0" Width="112" Padding="7,4" FontSize="13">
+     <ComboBoxItem>国际节点</ComboBoxItem><ComboBoxItem>国内节点</ComboBoxItem>
+    </ComboBox>
+    <CheckBox Name="Write" VerticalAlignment="Center" VerticalContentAlignment="Center" FontSize="13"/>
+   </DockPanel>
+   <CheckBox Name="Queue" Visibility="Collapsed" Margin="0,0,0,10" FontSize="13"
+             Content="允许交给电脑续聊（沿用电脑权限，在电脑审批）"/>
+  </StackPanel>
+  <Button Name="Start" Background="#3559CC" Foreground="White" FontWeight="SemiBold" FontSize="14" Padding="12,10" Content="启动并生成二维码"/>
+  <Grid Height="251" Margin="0,12,0,0">
+   <Border Background="#F7F9FD" CornerRadius="10" Name="Empty">
+    <StackPanel VerticalAlignment="Center">
+     <TextBlock HorizontalAlignment="Center" FontSize="34" FontFamily="Segoe MDL2 Assets" Foreground="#879CBE">&#xED14;</TextBlock>
+     <TextBlock HorizontalAlignment="Center" Name="Hint" Text="启动后，使用手机 App 扫码配对" Foreground="#586988" FontSize="13" Margin="0,14,0,0"/>
+    </StackPanel>
+   </Border>
+   <StackPanel Name="Pair" Visibility="Collapsed">
+    <Image Name="Qr" Width="219" Height="219" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+    <Button Name="Reset" HorizontalAlignment="Center" Padding="10,5" FontSize="12" Content="撤销本组全部配对"/>
+   </StackPanel>
+   <StackPanel Name="Auth" Visibility="Collapsed" VerticalAlignment="Center" Margin="12,0">
+    <TextBlock Text="请在官方页面登录，完成后返回此窗口。" TextWrapping="Wrap"/>
+    <Button Name="Open" Margin="0,12,0,8" Content="打开授权页面"/>
+    <StackPanel Name="Google">
+     <TextBlock Text="粘贴 Google 返回的授权码，请勿输入密码。" FontSize="12"/>
+     <PasswordBox Name="Code" MaxLength="4096" Margin="0,8" Padding="6" />
+     <Button Name="Submit" Content="提交授权码"/>
+    </StackPanel>
+   </StackPanel>
+  </Grid>
+ </StackPanel>
+</Border>

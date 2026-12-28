@@ -87,6 +87,7 @@ export interface HelloErrorPayload {
 
 /** 电脑端环境快照：手机秒开的数据源（目录树 + 模型列表 + 活跃会话） */
 export interface AgentSnapshotPayload {
+  hostKind?: 'deepseek-harness' | 'codex' | 'antigravity'
   models?: unknown[]
   sessions?: unknown[]
   dirTree?: DirTreeNode[]
@@ -111,6 +112,10 @@ export interface HostCapabilities {
   'session.delete'?: 'own-only' | 'all' | false
   'session.rename'?: boolean
   'session.history'?: boolean
+  'session.fork'?: boolean
+  'session.sync'?: boolean
+  'session.queue'?: boolean
+  'session.archive'?: boolean
   interactions?: boolean
   models?: boolean
   projects?: boolean
@@ -158,6 +163,13 @@ export type CommandAction =
   | 'session.rename'
   | 'session.delete'
   | 'session.history'
+  | 'session.fork'
+  | 'session.sync'
+  | 'session.queue'
+  | 'session.dismiss_wait'
+  | 'session.archive'
+  | 'session.archived'
+  | 'session.unarchive'
   | 'session.interrupt'
   | 'session.set_model'
   | 'device.token.get'
@@ -284,9 +296,13 @@ export interface CmdDispatchPayload<A extends CommandAction = CommandAction> {
               ? SessionInterruptData
               : A extends 'session.set_model'
                 ? SessionSetModelData
+                : A extends 'session.queue'
+                ? { sessionId: string, prompt: string, operationId: string }
+                : A extends 'session.fork' | 'session.archive' | 'session.unarchive' | 'session.sync' | 'session.dismiss_wait'
+                ? { sessionId: string }
                 : A extends 'session.history'
                 ? SessionHistoryData
-                : A extends 'device.token.get' | 'device.token.reset' | 'device.list'
+                : A extends 'device.token.get' | 'device.token.reset' | 'device.list' | 'session.archived'
                   ? Record<string, never>
                   : A extends 'device.register'
                     ? DeviceRegisterData
@@ -303,6 +319,7 @@ export interface RpcResponsePayload {
   ok: boolean
   result?: unknown
   error?: string
+  errorCode?: 'CODEX_THREAD_BUSY'
 }
 
 // ---------------------------------------------------------------------------

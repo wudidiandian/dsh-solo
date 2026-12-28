@@ -6,10 +6,12 @@ const workstationsStorageKey = 'dsh_solo_workstations_v1';
 const legacyPairingStorageKey = 'dsh_solo_pairing_v2';
 const deviceIdStorageKey = 'dsh_solo_device_id_v1';
 const notifyPromptStorageKey = 'dsh_solo_notify_prompt_v1';
+const hiddenSessionsKey = 'dsh_solo_hidden_sessions_v1';
 
 const residualCredentialKeys = <String>[
   workstationsStorageKey,
   legacyPairingStorageKey,
   deviceIdStorageKey,
   notifyPromptStorageKey,
+  hiddenSessionsKey,
 ];

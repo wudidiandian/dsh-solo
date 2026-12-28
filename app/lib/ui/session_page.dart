@@ -3,6 +3,7 @@
 /// - sessionId 为 null 表示「新会话」：发送第一条 prompt 后按 agent 返回的
 ///   sessionId 切换到真实会话。
 /// - 事件按 kind 分桶渲染，连续的 text.delta 合并为一个气泡。
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -14,13 +15,15 @@ import '../state/app_state.dart';
 import '../state/change_entry.dart';
 import '../state/session_cache.dart';
 import 'conversation_markdown.dart';
+import 'host_icon.dart';
 import 'interaction_card.dart';
 
 class SessionPage extends StatefulWidget {
-  const SessionPage({super.key, required this.state, this.sessionId});
+  const SessionPage({super.key, required this.state, this.sessionId, this.draft = ''});
 
   final AppState state;
   final String? sessionId;
+  final String draft;
 
   @override
   State<SessionPage> createState() => _SessionPageState();
@@ -93,18 +96,74 @@ class _SessionPageState extends State<SessionPage> {
   bool _remoteHasMore = false;
   int? _olderCursor;
   String? _historyError;
+  Timer? _syncTimer;
+  bool _syncing = false;
+  int? _desktopRevision;
+  String? _desktopStatus;
+  String? _queueOp;
+  String? _queueText;
+
+  // Only watch the visible conversation. Unchanged turns cost a small status
+  // response and never rebuild the conversation or disturb the scroll anchor.
+  Future<void> _syncDesktop() async {
+    final sid = _activeSessionId;
+    final state = widget.state;
+    if (sid == null || _syncing || _sending || _loadingOlder || !mounted ||
+        state.hostCapabilities['session.sync'] != true || !state.isDesktopConnected ||
+        state.appInBackground || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    _syncing = true;
+    try {
+      final data = await state.desktopAction('session.sync', id: sid);
+      if (!mounted || sid != _activeSessionId || data is! Map || _sending) return;
+      final status = data['desktop'] as String?;
+      if (status != _desktopStatus) setState(() => _desktopStatus = status);
+      final revision = data['revision'] as int?;
+      if (revision != null && revision != _desktopRevision && !_loadingOlder && _readingHistory == null) {
+        await _fetchHistoryPage(sid);
+        if (mounted && sid == _activeSessionId) _desktopRevision = revision;
+      }
+    } catch (_) {
+      // A failed read is retried independently. Never retry a prompt here.
+    } finally { _syncing = false; }
+  }
+
+  Future<void> _dismissWait() async {
+    final sid = _activeSessionId;
+    final client = widget.state.client;
+    final en = AppL10n.i.isEn;
+    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(en ? 'Stop waiting?' : '停止等待？'),
+      content: Text(en ? 'This cannot cancel a queued message. Check Codex first. Sending again could run the same task twice.'
+          : '停止等待不会撤回电脑队列中的消息。请先在 Codex 核对，重复发送可能让任务执行两次。'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppL10n.i.cancel)),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(en ? 'I checked' : '已核对')),
+      ],
+    ));
+    if (!mounted || yes != true || sid == null || !identical(client, widget.state.client)) return;
+    try {
+      await widget.state.desktopAction('session.dismiss_wait', id: sid);
+      if (mounted) setState(() => _desktopStatus = _queueText = _queueOp = null);
+    } catch (e) { if (mounted) _toast(e.toString()); }
+  }
 
   @override
   void initState() {
     super.initState();
+    _inputCtrl.text = widget.draft;
     _activeSessionId = widget.sessionId;
     _loadHistory();
+    _syncTimer = Timer.periodic(const Duration(seconds: 2), (_) => _syncDesktop());
   }
 
   @override
   void didUpdateWidget(SessionPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.sessionId != oldWidget.sessionId) {
+      _desktopRevision = null;
+      _desktopStatus = _queueOp = _queueText = null;
       _activeSessionId = widget.sessionId;
       _selectedProject = null;
       _historyLoadedFor = null;
@@ -127,6 +186,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   void dispose() {
+    _syncTimer?.cancel();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     _markdownCache.clear();
@@ -170,6 +230,7 @@ class _SessionPageState extends State<SessionPage> {
   ];
 
   Future<void> _fetchHistoryPage(String sid, {int? before}) async {
+    final oldTail = widget.state.eventsOf(sid).lastOrNull;
     final response = await widget.state.fetchHistoryPage(
       sid,
       beforeSeqId: before,
@@ -205,6 +266,12 @@ class _SessionPageState extends State<SessionPage> {
         anchor != null &&
         cursor != null &&
         cursor > anchor;
+    // A previous reader may have synthesized a trailing stop for an open
+    // turn. Drop it only for a fresh, complete Codex tail, never for paging
+    // or when a live event arrived while the page was in flight.
+    if (before == null && widget.state.hostCapabilities['session.sync'] == true) {
+      widget.state.reconcileDesktopTail(sid, history, oldTail);
+    }
     await widget.state.applyHistory(sid, history);
     if (!mounted || _activeSessionId != sid) return;
     setState(() {
@@ -235,23 +302,91 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   /// 发送 prompt
+  Future<bool> _offerHandoff(String sid, String text) async {
+    final l = AppL10n.i;
+    final state = widget.state;
+    final canQueue = state.hostCapabilities['session.queue'] == true;
+    final connection = state.client;
+    // Only the separately paired, write-enabled workstation advertises queue.
+    final choice = canQueue ? 'queue' : await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.isEn ? 'Codex chat open elsewhere' : '其他应用正占用这条 Codex 会话'),
+        content: SingleChildScrollView(child: Text(state.hostCapabilities['session.sync'] == true ? (l.isEn
+            ? 'To keep this chat, enable writing and desktop handoff in the workstation and pair again. You can also wait for Codex to release it or create a branch.'
+            : '要在原会话中继续，可在工作站勾选「允许写入项目」和「允许交给电脑续聊」并重新配对。也可以等待电脑释放会话或创建分支。') : l.isEn
+            ? 'Close the chat in the other app, then retry. A branch copies the conversation and keeps your draft unsent.'
+            : '请在另一端关闭这条会话后重试。也可以创建独立分支，保留已有对话和未发送的草稿。')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.cancel)),
+          if (state.hostCapabilities['session.fork'] == true)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'fork'),
+              child: Text(l.isEn ? 'Create branch' : '创建分支'),
+            ),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'retry'), child: Text(l.retry)),
+        ],
+      ),
+    );
+    if (!mounted || _activeSessionId != sid || !identical(connection, state.client)) return false;
+    if (choice == 'queue' && _inputCtrl.text.trim() == text) {
+      if (_queueText != text) {
+        _queueOp = newId();
+        _queueText = text;
+      }
+      final result = await state.desktopAction('session.queue', id: sid, text: text, operationId: _queueOp);
+      if (!mounted || !identical(connection, state.client) || sid != _activeSessionId || result is! Map ||
+          result['queued'] != true || result['sessionId'] != sid) {
+        return false;
+      }
+      _queueOp = _queueText = null;
+      if (_inputCtrl.text.trim() == text) _inputCtrl.clear();
+      setState(() {
+        _desktopStatus = 'waiting';
+        _desktopRevision = null;
+        _followLatest = true;
+        _readingHistory = null;
+      });
+      _scrollToBottom();
+      return false;
+    }
+    if (choice == 'retry') return true;
+    if (choice == 'fork') {
+      final next = await state.forkSession(sid);
+      if (mounted && _activeSessionId == sid) {
+        final draft = _inputCtrl.text;
+        Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+          builder: (_) => SessionPage(state: state, sessionId: next, draft: draft),
+        ));
+      }
+    }
+    return false;
+  }
+
   Future<void> _send() async {
     final text = _inputCtrl.text.trim();
-    if (text.isEmpty || _sending) return;
+    if (text.isEmpty || _sending || _desktopStatus != null) return;
     setState(() => _sending = true);
     try {
       if (_activeSessionId == null && _selectedProject == null) {
         if (!await _pickProject()) return;
       }
       if (!mounted) return;
-      final resp = await widget.state.sendPrompt(
-        text,
-        sessionId: _activeSessionId,
-        projectId: _activeSessionId == null ? _selectedProject?.id : null,
-        useGlobalModel: _activeSessionId == null,
-      );
-      if (!mounted) return;
-      final p = resp.payloadMap;
+      final sid = _activeSessionId;
+      Map<String, dynamic> p;
+      while (true) {
+        final connection = widget.state.client;
+        final resp = await widget.state.sendPrompt(
+          text,
+          sessionId: sid,
+          projectId: sid == null ? _selectedProject?.id : null,
+          useGlobalModel: sid == null,
+        );
+        if (!mounted || _activeSessionId != sid || !identical(connection, widget.state.client)) return;
+        p = resp.payloadMap;
+        if (sid == null || p['errorCode'] != 'CODEX_THREAD_BUSY') break;
+        if (!await _offerHandoff(sid, text) || !mounted || _inputCtrl.text.trim() != text) return;
+      }
       final ok = p['ok'] == true;
       if (!ok) {
         _toast(AppL10n.i.sendFailed(p['error'] ?? AppL10n.i.unknownError));
@@ -718,9 +853,19 @@ class _SessionPageState extends State<SessionPage> {
 
         return Scaffold(
           appBar: AppBar(
-            title: Text(
-              AppL10n.i.sessionTitle(sid),
-              style: const TextStyle(fontSize: 16),
+            title: Row(
+              children: [
+                HostIcon(state.isDesktopConnected ? state.hostKind : null, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    AppL10n.i.sessionTitle(sid),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                ),
+              ],
             ),
             actions: [
               if (changes.isNotEmpty)
@@ -890,7 +1035,7 @@ class _SessionPageState extends State<SessionPage> {
                   ],
                 ),
               ),
-              if (pendingInteractions.isNotEmpty)
+              if (pendingInteractions.isNotEmpty || _desktopStatus != null)
                 ConstrainedBox(
                   constraints: BoxConstraints(
                     maxHeight:
@@ -904,6 +1049,15 @@ class _SessionPageState extends State<SessionPage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (_desktopStatus != null)
+                          Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            child: Text(switch (_desktopStatus) {
+                              'waiting' => AppL10n.i.isEn ? 'Queued · uses desktop permissions' : '已排队，将使用电脑端 Codex 权限',
+                              'running' => AppL10n.i.isEn ? 'Running on desktop · approve or stop there' : '电脑执行中，请在电脑端审批或停止',
+                              _ => AppL10n.i.isEn ? 'Delivery unconfirmed. Check the desktop queue before resending.' : '尚未确认接收，请查看电脑端队列，避免重复发送',
+                            }, style: Theme.of(context).textTheme.bodySmall)),
+                        if (_desktopStatus == 'unknown')
+                          TextButton(onPressed: _dismissWait, child: Text(AppL10n.i.isEn ? 'Stop waiting' : '停止等待')),
                         for (final request in pendingInteractions)
                           InteractionCard(
                             key: ValueKey(request['id']),
@@ -972,6 +1126,7 @@ class _SessionPageState extends State<SessionPage> {
                           const SizedBox(width: 8),
                           // 运行中且宿主支持中断时，发送按钮变为停止
                           if (_activeSessionId != null &&
+                              _desktopStatus == null &&
                               state.isBusy(_activeSessionId!) &&
                               !state.capabilityOff('session.interrupt'))
                             IconButton.filled(
@@ -989,7 +1144,7 @@ class _SessionPageState extends State<SessionPage> {
                             IconButton.filled(
                               icon: const Icon(Icons.send),
                               tooltip: AppL10n.i.send,
-                              onPressed: _send,
+                              onPressed: _desktopStatus == null && !_sending ? _send : null,
                             ),
                         ],
                       ),

@@ -230,8 +230,8 @@ void main() {
       ),
       isTrue,
     );
-    AppState phone({String? pairingKey, String routingToken = token}) {
-      final state = AppState();
+    AppState phone({String? pairingKey, String routingToken = token, String? deviceId}) {
+      final state = AppState()..deviceId = deviceId;
       states.add(state);
       state.connect(
         RelayClient(
@@ -250,6 +250,7 @@ void main() {
       timeout: const Duration(seconds: 15),
     );
     expect(first.sessions.single.title, 'E2EE_CONTENT_SENTINEL');
+    await waitFor(() => first.hostKind?.id == 'codex');
     expect((await first.listProjects()).single.title, 'E2EE_PROJECT_SENTINEL');
     final prompt = await first.sendPrompt(
       'E2EE_PROMPT_SENTINEL',
@@ -451,7 +452,17 @@ void main() {
     final rePaired = phone(
       pairingKey: rotated['key'] as String,
       routingToken: rotated['token'] as String,
+      deviceId: 'a' * 32,
     );
+    await waitFor(
+      () => rePaired.isDesktopConnected,
+      timeout: const Duration(seconds: 15),
+    );
+    expect((await rePaired.listProjects()).single.id, 'secret-project');
+    await waitFor(() => rePaired.deviceRegistered);
+    final registeredClient = rePaired.client!;
+    expect(registeredClient.encryptionKey != rotated['key'], isTrue);
+    registeredClient.reconnectNow();
     await waitFor(
       () => rePaired.isDesktopConnected,
       timeout: const Duration(seconds: 15),

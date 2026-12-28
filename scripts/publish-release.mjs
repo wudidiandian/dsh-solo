@@ -42,9 +42,10 @@ if (found.status === 0) {
 }
 const output = resolve(root, 'release')
 await mkdir(output, { recursive: true })
-const files = [`dsh-solo-agent-${version}.tgz`, 'dsh-solo.apk', 'relay-linux-amd64', 'relay-linux-arm64', 'BUILD.json']
+const windows = process.env.INCLUDE_WINDOWS === '1'
+const files = [...(windows ? ['DSH-SOLO-Windows-x64.exe'] : []), `dsh-solo-agent-${version}.tgz`, 'dsh-solo.apk', 'relay-linux-amd64', 'relay-linux-arm64', 'BUILD.json']
 for (const name of files.slice(0, -1)) if (!(await stat(join(output, name))).isFile()) throw new Error(`Missing release asset: ${name}`)
-await writeFile(join(output, 'BUILD.json'), JSON.stringify({ ...metadata, builtAt: new Date().toISOString(), androidBuild: 'release', relayTargets: ['linux/amd64', 'linux/arm64'] }, null, 2) + '\n')
+await writeFile(join(output, 'BUILD.json'), JSON.stringify({ ...metadata, ...(windows ? { windows: 'x64' } : {}), builtAt: new Date().toISOString(), androidBuild: 'release', relayTargets: ['linux/amd64', 'linux/arm64'] }, null, 2) + '\n')
 const sums = []
 for (const name of files) sums.push(`${createHash('sha256').update(await readFile(join(output, name))).digest('hex')}  ${name}`)
 await writeFile(join(output, 'SHA256SUMS'), sums.join('\n') + '\n')
@@ -55,7 +56,7 @@ let versionNotes = ''
 try { versionNotes = await readFile(resolve(root, 'docs/releases', `${tag}.md`), 'utf8') }
 catch (error) { if (error.code !== 'ENOENT') throw error }
 const notesFile = resolve(root, '.generated/release-notes.md')
-await writeFile(notesFile, notes + '\n' + versionNotes)
+await writeFile(notesFile, windows && versionNotes ? marker + '\n' + versionNotes + '\n\nSource: ' + sourceRepository + '@' + sourceCommit + '\n' : notes + '\n' + versionNotes)
 if (!tagExists) {
   const local = run('git', ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`], { allowMissing: true })
   if (local.status === 0 && local.stdout.trim() !== sourceCommit) throw new Error('The local tag points to another commit')

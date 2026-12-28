@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:dsh_solo/config/app_config.dart';
+import 'package:dsh_solo/config/host_kind.dart';
+import 'package:dsh_solo/ui/host_icon.dart';
+import 'package:flutter/material.dart';
 import 'package:dsh_solo/config/workstation_store.dart';
 import 'package:dsh_solo/l10n/app_l10n.dart';
 import 'package:dsh_solo/protocol/envelope.dart';
@@ -32,10 +35,34 @@ void main() {
   });
 
   group('多工作站存储', () {
+    test('只识别明确宿主和旧 Harness 能力组合', () {
+      expect(HostKind.fromSnapshot({'hostKind': 'antigravity'}), HostKind.antigravity);
+      expect(HostKind.fromSnapshot({'models': ['codex']}), isNull);
+      expect(HostKind.fromSnapshot({'hostKind': 'other'}), isNull);
+      expect(HostKind.fromSnapshot({
+        'capabilities': {'fileUpload': true, 'session.delete': 'own-only'},
+      }), HostKind.deepseek);
+    });
+
+    testWidgets('未知工作站显示电脑，已识别工作站从本地加载图标', (tester) async {
+      for (final host in [null, ...HostKind.values]) {
+        await tester.pumpWidget(MaterialApp(home: HostIcon(host)));
+        await tester.pumpAndSettle();
+        if (host == null) {
+          expect(find.byIcon(Icons.computer), findsOneWidget);
+        } else {
+          expect(find.byTooltip(host.label), findsOneWidget);
+          final image = tester.widget<Image>(find.byType(Image));
+          expect((image.image as AssetImage).assetName, 'assets/hosts/${host.name}.png');
+        }
+      }
+    });
+
     test('两台电脑独立保存，活动工作站可切换，删除不影响另一台', () async {
       final pc1 = AppConfig(
         relayUrl: 'wss://pc1.example/ws',
         deviceToken: 'token-1',
+        hostKind: HostKind.codex,
         encryptionKey: 'key-1',
       );
       await pc1.save();
@@ -45,6 +72,9 @@ void main() {
         encryptionKey: 'key-2',
       );
       await pc2.save();
+      final saved = await loadWorkstations();
+      expect(saved.stations.first.config.hostKind, HostKind.codex);
+      expect(saved.stations.last.config.hostKind, isNull);
       expect(pc1.stationId, isNotNull);
       expect(pc2.stationId, isNotNull);
       expect(pc1.stationId, isNot(pc2.stationId));
@@ -202,6 +232,14 @@ void main() {
   });
 
   group('设备注册', () {
+    test('桥接会话来源独立于删除权限，兼容旧插件', () {
+      final mobile = SessionEntry.from({'id': '1', 'origin': 'phone'});
+      expect(mobile.fromPhone, isTrue);
+      expect(mobile.deletable, isFalse);
+      expect(SessionEntry.from({'id': '2', 'origin': 'cli'}).fromPhone, isFalse);
+      expect(SessionEntry.from({'id': '3', 'deletable': true}).fromPhone, isTrue);
+    });
+
     test('握手后自动注册并领取设备专属密钥（幂等回调一次）', () async {
       final registered = <Map<String, dynamic>>[];
       final relay = FakeRelay(onConnection: (conn) {
@@ -216,7 +254,7 @@ void main() {
             conn.send(
               makeEnvelope(MsgType.rpcResponse, {
                 'ok': true,
-                'result': {'deviceId': 'a' * 32, 'deviceKey': 'device-key-xyz'},
+                'result': {'deviceId': 'a' * 32, 'deviceKey': 'A' * 43},
               }, {'reqId': env.reqId}),
             );
           } else if (env.type == MsgType.cmdDispatch) {
@@ -246,7 +284,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(registered, hasLength(1));
       expect(registered.first['deviceId'], 'a' * 32);
-      expect(keys, ['device-key-xyz']);
+      expect(keys, ['A' * 43]);
+      expect(state.client?.encryptionKey, 'A' * 43);
       expect(state.deviceRegistered, true);
 
       // 已注册后再次握手不重复注册

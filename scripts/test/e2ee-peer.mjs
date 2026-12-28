@@ -12,8 +12,12 @@ let channel
 if (process.argv[2] === '--agent') {
   const { SoloRelayClient } = await import('../../packages/agent/dist/ws-client.js')
   const { AgentCore } = await import('../../packages/agent/dist/core.js')
+  const { DeviceRegistry } = await import('../../packages/agent/dist/devices.js')
   const stateDir = await mkdtemp(join(tmpdir(), 'dsh-secure-peer-'))
-  const client = new SoloRelayClient({ url: process.argv[3], deviceToken: token, encryptionKey: key, backoffBaseMs: 50 })
+  const devices = new DeviceRegistry(stateDir)
+  await devices.load()
+  const client = new SoloRelayClient({ url: process.argv[3], deviceToken: token, encryptionKey: key,
+    deviceKeys: () => devices.keys(), backoffBaseMs: 50 })
   let callback
   let activeKey = key
   let core
@@ -36,7 +40,14 @@ if (process.argv[2] === '--agent') {
     interactions.install(hostCtx)
   }
   core = new AgentCore(client, {
+    buildSnapshot: async () => ({ hostKind: 'codex' }),
     interactions,
+    devices,
+    async rotatePairingKey() {
+      activeKey = randomBytes(32).toString('base64url')
+      client.setEncryptionKey(activeKey)
+      return activeKey
+    },
     rotateDeviceToken: async nextToken => { activeKey = randomBytes(32).toString('base64url'); client.reconnectWithToken(nextToken, activeKey) },
     deviceToken: token, stateDir, historyDir: join(stateDir, 'history'),
     services: {

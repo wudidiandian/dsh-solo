@@ -1,17 +1,21 @@
 /// 主页：连接设置 + 电脑快照（模型列表 + 会话列表 + 目录树）。
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../config/app_config.dart';
 import '../config/defaults.dart';
+import '../config/secure_keys.dart';
 import '../config/workstation_store.dart';
 import '../l10n/app_l10n.dart';
 import '../relay/relay_client.dart';
 import '../state/app_state.dart';
 import '../state/notification_service.dart';
 import 'dir_browser_page.dart';
+import 'host_icon.dart';
 import 'pair_scan_page.dart';
 import 'session_page.dart';
 import 'settings_page.dart';
@@ -84,6 +88,33 @@ class _HomePageState extends State<HomePage> {
         /* best-effort */
       }
     };
+    widget.state.onHostKindChanged = (kind) {
+      final config = _activeConfig;
+      if (config == null ||
+          config.deviceToken != widget.state.deviceToken ||
+          config.relayUrl != widget.state.relayUrl ||
+          config.hostKind == kind) {
+        return;
+      }
+      config.hostKind = kind;
+      // Merge only the icon into the saved entry, never overwrite a rotated key.
+      _saveQueue = _saveQueue.catchError((Object _) {}).then((_) async {
+        final ws = await loadWorkstations();
+        for (final station in ws.stations) {
+          if (station.id != config.stationId ||
+              station.config.deviceToken != config.deviceToken) {
+            continue;
+          }
+          station.config.hostKind = kind;
+          await saveWorkstations(ws);
+          if (_activeConfig?.deviceToken == config.deviceToken) {
+            _activeConfig?.hostKind = kind;
+          }
+          await _loadStations();
+          break;
+        }
+      }).catchError((Object _) {});
+    };
     unawaited(_loadStations());
     // 首次连上电脑后引导开启通知（一次性；用户主动同意才弹系统框）
     widget.state.addListener(_maybePromptNotifications);
@@ -143,11 +174,12 @@ class _HomePageState extends State<HomePage> {
   String _stationLabel(WorkstationEntry s) {
     if (s.name.isNotEmpty) return s.name;
     final i = _stations.indexWhere((e) => e.id == s.id);
-    return '${AppL10n.i.workstation} ${i + 1}';
+    return '${s.config.hostKind?.label ?? AppL10n.i.workstation} ${i + 1}';
   }
 
   @override
   void dispose() {
+    widget.state.onHostKindChanged = null;
     widget.state.removeListener(_maybePromptNotifications);
     _urlCtrl.dispose();
     _tokenCtrl.dispose();
@@ -207,6 +239,7 @@ class _HomePageState extends State<HomePage> {
       deviceToken: token,
       encryptionKey: key,
       modelId: widget.state.selectedModelId,
+      hostKind: prev?.deviceToken == token ? prev?.hostKind : null,
       stationId: prev?.stationId,
       stationName: prev?.stationName,
       // 设备身份全局唯一（跟手机走，不跟配对走）：重复扫同一台电脑不新建设备；
@@ -222,6 +255,10 @@ class _HomePageState extends State<HomePage> {
     final next = _saveQueue
         .catchError((Object _) {})
         .then((_) async {
+          // A snapshot can arrive while the device registration write is queued.
+          if (config.deviceToken == _activeConfig?.deviceToken) {
+            config.hostKind = _activeConfig?.hostKind;
+          }
           await config.save();
           _activeConfig = config;
           _freshPairing = false;
@@ -233,6 +270,7 @@ class _HomePageState extends State<HomePage> {
 
   /// 切换到另一台已配对电脑：重载配置并连接（会话/模型状态随设备变更清空）
   Future<void> _switchStation(String id) async {
+    await _saveQueue.catchError((Object _) {});
     final ws = await loadWorkstations();
     final entry = ws.stations.where((s) => s.id == id).firstOrNull;
     if (entry == null) return;
@@ -288,12 +326,7 @@ class _HomePageState extends State<HomePage> {
                         for (final s in _stations)
                           ListTile(
                             dense: true,
-                            leading: Icon(
-                              s.id == _activeConfig?.stationId
-                                  ? Icons.computer
-                                  : Icons.computer_outlined,
-                              size: 20,
-                            ),
+                            leading: HostIcon(s.config.hostKind, size: 22),
                             title: Text(_stationLabel(s)),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -464,6 +497,9 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(height: 12),
               TextField(
                 controller: tokenCtrl,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
                 decoration: InputDecoration(
                   labelText: AppL10n.i.deviceTokenLabel,
                   border: const OutlineInputBorder(),
@@ -646,7 +682,7 @@ class _HomePageState extends State<HomePage> {
             title: Text(AppL10n.i.appTitle),
             actions: [
               PopupMenuButton<String>(
-                icon: const Icon(Icons.computer),
+                icon: HostIcon(connected ? state.hostKind : null),
                 tooltip: AppL10n.i.workstations,
                 onSelected: (v) {
                   if (v == '__add') {
@@ -663,14 +699,11 @@ class _HomePageState extends State<HomePage> {
                       value: s.id,
                       child: Row(
                         children: [
-                          Icon(
-                            s.id == _activeConfig?.stationId
-                                ? Icons.check
-                                : Icons.computer_outlined,
-                            size: 18,
-                          ),
+                          HostIcon(s.config.hostKind, size: 21),
                           const SizedBox(width: 8),
-                          Flexible(child: Text(_stationLabel(s))),
+                          Expanded(child: Text(_stationLabel(s))),
+                          if (s.id == _activeConfig?.stationId)
+                            const Icon(Icons.check, size: 18),
                         ],
                       ),
                     ),
@@ -733,6 +766,8 @@ class _HomePageState extends State<HomePage> {
               Expanded(
                 child: connected
                     ? _SnapshotView(
+                        key: ValueKey(_activeConfig?.stationId),
+                        station: _activeConfig?.stationId,
                         state: state,
                         onOpen: (sid) => _openSession(context, sid),
                         onRename: _renameSession,
@@ -850,6 +885,9 @@ class _ConnectForm extends StatelessWidget {
               const SizedBox(height: 24),
               TextField(
                 controller: tokenCtrl,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
                 decoration: InputDecoration(
                   labelText: AppL10n.i.deviceTokenLabel,
                   border: const OutlineInputBorder(),
@@ -957,8 +995,10 @@ class _GatewayPicker extends StatelessWidget {
 }
 
 /// 已连接时显示的快照视图
-class _SnapshotView extends StatelessWidget {
+class _SnapshotView extends StatefulWidget {
   const _SnapshotView({
+    super.key,
+    required this.station,
     required this.state,
     required this.onOpen,
     required this.onRename,
@@ -966,12 +1006,116 @@ class _SnapshotView extends StatelessWidget {
   });
 
   final AppState state;
+  final String? station;
   final void Function(String sessionId) onOpen;
   final Future<void> Function(SessionEntry s) onRename;
   final Future<void> Function(SessionEntry s) onDelete;
 
   @override
+  State<_SnapshotView> createState() => _SnapshotViewState();
+}
+
+class _SnapshotViewState extends State<_SnapshotView> {
+  static const _storage = FlutterSecureStorage();
+  final _hidden = <String>{};
+  bool _saving = false;
+  bool _showHidden = false;
+  bool _loading = true;
+  AppState get state => widget.state;
+  bool get en => AppL10n.i.isEn;
+
+  @override
+  void initState() {
+    super.initState();
+    _readHidden();
+  }
+
+  Future<Map<String, dynamic>> _readMap() async =>
+      jsonDecode(await _storage.read(key: hiddenSessionsKey) ?? '{}') as Map<String, dynamic>;
+
+  Future<void> _readHidden() async {
+    try {
+      if (widget.station == null) return;
+      final ids = (await _readMap())[widget.station];
+      if (ids is List) _hidden.addAll(ids.whereType<String>());
+    } catch (_) {
+      // Storage can be temporarily unavailable before device unlock.
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _message(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _toggleHidden(String id) async {
+    final station = widget.station;
+    if (_saving || station == null) return;
+    _saving = true;
+    try {
+      final entries = await _readMap();
+      final next = {..._hidden};
+      if (!next.remove(id)) next.add(id);
+      entries[station] = next.toList();
+      await _storage.write(key: hiddenSessionsKey, value: jsonEncode(entries));
+      if (mounted) setState(() {
+        _hidden..clear()..addAll(next);
+        if (!state.sessions.any((s) => _hidden.contains(s.id))) {
+          _showHidden = false;
+        }
+      });
+    } catch (_) {
+      _message(en ? 'Could not save the hidden list' : '无法保存隐藏列表');
+    } finally { _saving = false; }
+  }
+
+  Future<void> _archive(SessionEntry s) async {
+    final client = state.client;
+    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(en ? 'Archive in Codex?' : '在 Codex 中归档？'),
+      content: Text(en ? 'This moves “${s.displayTitle}” and may also archive its agent subthreads on the computer. You can restore the chat from Archived.'
+          : '「${s.displayTitle}」会在电脑上归档，关联的子代理会话也可能一起归档。可从「已归档」恢复此会话。'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppL10n.i.cancel)),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(en ? 'Archive' : '归档')),
+      ],
+    ));
+    if (!mounted || yes != true || !identical(client, state.client)) return;
+    try {
+      await state.desktopAction('session.archive', id: s.id);
+      _message(en ? 'Archived in Codex' : '已在 Codex 归档');
+    } catch (e) { _message(e.toString()); }
+  }
+
+  Future<void> _archived() async {
+    final client = state.client;
+    try {
+      final result = await state.desktopAction('session.archived') as List;
+      if (!mounted) return;
+      if (result.isEmpty) {
+        _message(en ? 'No archived mobile chats in shared projects' : '共享项目中没有已归档的手机会话');
+        return;
+      }
+      final selected = await showModalBottomSheet<String>(context: context,
+        showDragHandle: true, builder: (ctx) => SafeArea(child: ListView(shrinkWrap: true, children: [
+          ListTile(title: Text(en ? 'Archived mobile chats' : '已归档的手机会话')),
+          for (final s in result.whereType<Map>())
+            ListTile(title: Text(s['title'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: TextButton(onPressed: () => Navigator.pop(ctx, s['id']),
+                child: Text(en ? 'Restore' : '恢复'))),
+        ])));
+      if (!mounted || selected == null || !identical(client, state.client)) return;
+      await state.desktopAction('session.unarchive', id: selected);
+      _message(en ? 'Restored in Codex' : '已恢复到 Codex');
+    } catch (e) { _message(e.toString()); }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final canArchive = state.hostCapabilities['session.archive'] == true;
+    final visible = state.sessions.where((s) => _hidden.contains(s.id) == _showHidden);
+    final count = state.sessions.where((s) => _hidden.contains(s.id)).length;
     return ListView(
       padding: const EdgeInsets.only(bottom: 88),
       children: [
@@ -986,7 +1130,16 @@ class _SnapshotView extends StatelessWidget {
           icon: Icons.smart_toy_outlined,
           label: AppL10n.i.sessions,
         ),
-        if (state.sessions.isEmpty)
+        if (canArchive || count > 0 || _showHidden)
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Wrap(spacing: 8, children: [
+            if (canArchive) TextButton.icon(onPressed: _archived, icon: const Icon(Icons.inventory_2_outlined),
+              label: Text(en ? 'Archived' : '已归档')),
+            if (count > 0 || _showHidden) TextButton.icon(
+              onPressed: () => setState(() => _showHidden = !_showHidden),
+              icon: Icon(_showHidden ? Icons.arrow_back : Icons.visibility_off_outlined),
+              label: Text(_showHidden ? (en ? 'Back to chats' : '返回会话') : (en ? 'Hidden ($count)' : '已隐藏（$count）'))),
+          ])),
+        if (visible.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 32),
             child: Column(
@@ -1007,8 +1160,8 @@ class _SnapshotView extends StatelessWidget {
             ),
           )
         else
-          ...state.sessions.map((s) {
-            final isFromApp = s.deletable;
+          ...visible.map((s) {
+            final isFromApp = s.fromPhone;
             final accent = isFromApp ? Colors.blue : Colors.teal;
             return Card(
               margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -1036,7 +1189,12 @@ class _SnapshotView extends StatelessWidget {
                 ),
                 subtitle: Text(
                   [
-                    isFromApp ? AppL10n.i.fromPhone : AppL10n.i.fromPc,
+                    if (s.origin == 'cli')
+                      'CLI'
+                    else
+                      isFromApp ? AppL10n.i.fromPhone : AppL10n.i.fromPc,
+                    if (s.desktop == 'waiting') en ? 'Queued' : '已排队',
+                    if (s.desktop == 'unknown') en ? 'Check desktop' : '待电脑确认',
                     if (s.model != null && s.model!.isNotEmpty)
                       AppL10n.i.modelOf(s.model!),
                     if (s.updatedAt != null && s.updatedAt!.isNotEmpty)
@@ -1049,10 +1207,13 @@ class _SnapshotView extends StatelessWidget {
                 trailing: PopupMenuButton<String>(
                   tooltip: AppL10n.i.sessionActions,
                   onSelected: (v) {
-                    if (v == 'rename') onRename(s);
-                    if (v == 'delete') onDelete(s);
+                    if (v == 'rename') widget.onRename(s);
+                    if (v == 'delete') widget.onDelete(s);
+                    if (v == 'archive') _archive(s);
+                    if (v == 'hide') _toggleHidden(s.id);
                   },
                   itemBuilder: (_) => [
+                    if (!state.capabilityOff('session.rename'))
                     PopupMenuItem(
                       value: 'rename',
                       child: Row(
@@ -1063,7 +1224,16 @@ class _SnapshotView extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const PopupMenuDivider(),
+                    if (canArchive && s.fromPhone && !_showHidden)
+                      PopupMenuItem(value: 'archive', enabled: !state.isBusy(s.id) && s.desktop == null,
+                        child: Row(children: [const Icon(Icons.archive_outlined, size: 18), const SizedBox(width: 8),
+                          Text(en ? 'Archive in Codex' : '在 Codex 归档')])),
+                    if (widget.station != null)
+                      PopupMenuItem(value: 'hide', enabled: !_loading, child: Row(children: [
+                        Icon(_showHidden ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+                        const SizedBox(width: 8),
+                        Text(_showHidden ? (en ? 'Unhide' : '取消隐藏') : (en ? 'Hide on this phone' : '仅在此手机隐藏')),
+                      ])),
                     if (s.deletable && !state.capabilityOff('session.delete'))
                       PopupMenuItem<String>(
                         value: 'delete',
@@ -1082,7 +1252,7 @@ class _SnapshotView extends StatelessWidget {
                           ],
                         ),
                       )
-                    else
+                    else if (!state.capabilityOff('session.delete') && !s.fromPhone)
                       PopupMenuItem<String>(
                         enabled: false,
                         child: Row(
@@ -1102,7 +1272,7 @@ class _SnapshotView extends StatelessWidget {
                       ),
                   ],
                 ),
-                onTap: () => onOpen(s.id),
+                onTap: () => widget.onOpen(s.id),
               ),
             );
           }),

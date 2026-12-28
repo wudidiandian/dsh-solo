@@ -400,7 +400,7 @@ export function apply(ctx: Context, config: Config) {
         return encryptionKey
       },
       // 能力协商：宿主版本与能力表随快照上报，App 动态启用/降级 UI
-      buildSnapshot: async () => ({ hostVersion: host.hostVersion, capabilities: host.capabilities() }),
+      buildSnapshot: async () => ({ hostKind: 'deepseek-harness', hostVersion: host.hostVersion, capabilities: host.capabilities() }),
       listDir: (p) => listDirectorySafe(p, config.workspaceRoots ?? []),
     })
 

@@ -21,15 +21,23 @@ class RelayClient {
   RelayClient({
     required this.url,
     required this.deviceToken,
-    this.encryptionKey,
+    String? encryptionKey,
     this.allowUnencryptedForTests = false,
     this.baseBackoffMs = 500,
     this.maxBackoffMs = 15000,
-  });
+  }) : _encryptionKey = encryptionKey;
 
   final String url;
   final String deviceToken;
-  final String? encryptionKey;
+  String? _encryptionKey;
+  String? get encryptionKey => _encryptionKey;
+
+  /// Keep the current negotiated channel. The QR key may already be rotated
+  /// by the desktop, so every subsequent handshake needs this device's key.
+  void useDeviceKey(String key) {
+    decodePairingKey(key);
+    _encryptionKey = key;
+  }
   final bool allowUnencryptedForTests;
   SecureMobile? _secure;
   bool _encryptionReady = false;

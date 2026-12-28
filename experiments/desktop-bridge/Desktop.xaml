@@ -1,0 +1,51 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="DSH-SOLO  ·  工作站  ·  0.1.10" Width="988" Height="860" MinWidth="826" MinHeight="510"
+ WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI" FontSize="14"
+ Background="#F3F6FA" Foreground="#172340" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="13,7"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Foreground" Value="#304B8F"/>
+   <Setter Property="Background" Value="#EDF2FC"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border Name="B" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Opacity" Value=".82"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Opacity" Value=".62"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value=".42"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </Window.Resources>
+ <DockPanel Margin="22,18">
+  <Grid DockPanel.Dock="Top" Margin="8,0,8,16">
+   <StackPanel>
+    <TextBlock FontWeight="Bold" FontSize="24">DSH-SOLO <Run FontWeight="Normal" Foreground="#61708B" FontSize="19"> /  桌面工作站</Run></TextBlock>
+    <TextBlock Margin="0,5,0,0" FontSize="13" Foreground="#50607D">选择可共享的本地项目。手机可查看所选目录的会话历史，并发起任务。</TextBlock>
+   </StackPanel>
+   <Button Name="StartAll" Content="启动已选工作站" Background="#1D3159" Foreground="White" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="18,10"/>
+  </Grid>
+  <TextBlock DockPanel.Dock="Bottom" Margin="8,14,8,0" FontSize="12" Foreground="#50607D" TextWrapping="Wrap">手机端进入「添加工作站」，选择相同节点后扫码。更改目录、节点或写入权限需要重新配对。关闭此窗口会停止共享。</TextBlock>
+  <TabControl BorderThickness="0" Background="Transparent" Padding="0,12,0,0">
+   <TabItem Header="Codex  /  Antigravity" Padding="18,8">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+     <UniformGrid Name="Panels" Columns="2" Rows="1" VerticalAlignment="Top"/>
+    </ScrollViewer>
+   </TabItem>
+   <TabItem Header="DeepSeek Harness" Padding="18,8">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+     <StackPanel Name="HarnessPanel" MaxWidth="550" VerticalAlignment="Top"/>
+    </ScrollViewer>
+   </TabItem>
+  </TabControl>
+ </DockPanel>
+</Window>

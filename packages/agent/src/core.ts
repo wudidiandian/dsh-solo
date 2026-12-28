@@ -46,6 +46,7 @@ export interface AgentSessionLike {
 }
 
 export interface HarnessServices {
+  forkSession?(id: string): Promise<string>
   readHistory?(id: string): Promise<SessionEvent[]>
   listProjects?(): Promise<unknown[]>
   listModels(): Promise<unknown[]>
@@ -522,9 +523,9 @@ export class AgentCore {
     // 已注册设备的在线追踪（节流落盘在注册表内）
     const deviceId = this.client.deviceIdOf?.(env.peerId)
     if (deviceId && this.opts.devices) void this.opts.devices.touch(deviceId)
-    const respond = (ok: boolean, result?: unknown, error?: string) => {
+    const respond = (ok: boolean, result?: unknown, error?: string, errorCode?: 'CODEX_THREAD_BUSY') => {
       if (env.reqId && isActive()) {
-        this.client.send(makeEnvelope('rpc.response', { ok, result, error }, { reqId: env.reqId, peerId: env.peerId }))
+        this.client.send(makeEnvelope('rpc.response', { ok, result, error, ...(errorCode && { errorCode }) }, { reqId: env.reqId, peerId: env.peerId }))
       }
     }
 
@@ -534,6 +535,12 @@ export class AgentCore {
           if (!this.opts.services.listProjects) throw new Error('Project selection requires a newer desktop plugin')
           respond(true, await this.opts.services.listProjects())
           break
+        case 'session.fork': {
+          const id = (payload.data as { sessionId?: string })?.sessionId
+          if (!id || typeof id !== 'string' || !this.opts.services.forkSession) throw Error('Session fork unavailable')
+          respond(true, { sessionId: await this.opts.services.forkSession(id) })
+          break
+        }
         case 'session.prompt': {
           const data = payload.data as SessionPromptData
           if (data.sessionId && data.projectId) throw new Error('Select a project when creating a new session; existing sessions cannot be moved')
@@ -672,7 +679,8 @@ export class AgentCore {
           respond(false, undefined, `unknown action: ${String((payload as { action: string }).action)}`)
       }
     } catch (err) {
-      respond(false, undefined, err instanceof Error ? err.message : String(err))
+      respond(false, undefined, err instanceof Error ? err.message : String(err),
+        (err as { code?: unknown })?.code === 'CODEX_THREAD_BUSY' ? 'CODEX_THREAD_BUSY' : undefined)
     }
   }
 

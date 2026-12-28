@@ -20,6 +20,10 @@ android {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "dev.dshsolo.dsh_solo"
         manifestPlaceholders["appLabel"] = "DSH-SOLO"
+        if (System.getenv("DSH_LOCAL_PREVIEW") == "1") {
+            applicationIdSuffix = ".preview"
+            manifestPlaceholders["appLabel"] = "DSH-SOLO Preview"
+        }
         if (System.getenv("DSH_LOCAL_E2EE") == "1") {
             ndk { abiFilters.clear(); abiFilters.add("arm64-v8a") }
         }
@@ -57,7 +61,9 @@ android {
         }
         release {
             // Production releases require the persistent signing key from environment variables.
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(
+                if (System.getenv("DSH_LOCAL_PREVIEW") == "1") "debug" else "release"
+            )
         }
     }
 }

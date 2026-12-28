@@ -10,6 +10,12 @@ Control **Codex, Antigravity CLI and DeepSeek Harness** on your computer from yo
 
 **New in 0.1.11** · Update the Android app and workstation together. In a Codex chat, tap **+** to take a photo or pick an image. Send up to three images (10 MiB each), with or without text, using a model that accepts images. Under **Settings → Language**, follow the system or choose English, Simplified Chinese, Japanese or Korean.
 
+<a href="docs/videos/guide-0.1.11-en.mp4"><img src="docs/screenshots/v0.1.11/en-guide.png" alt="Watch the 54-second guide" width="900"></a>
+
+[▶ Watch the 54-second guide](docs/videos/guide-0.1.11-en.mp4) · [Download MP4](https://raw.githubusercontent.com/wudidiandian/dsh-solo/main/docs/videos/guide-0.1.11-en.mp4)
+
+The walkthrough uses the 0.1.11 interface with sample projects and messages. The QR codes link to this repository. To pair, scan the code on your own computer.
+
 ## Choose a connection
 
 | Host | What you can do from your phone |
@@ -29,9 +35,36 @@ The **Mainland China** relay lets a phone on a domestic network reach your paire
 
 > Handed-off tasks inherit the desktop chat’s permissions, which can extend beyond shared folders. Approve or stop them on the computer. Disconnecting does not cancel queued work. Only pair trusted phones. Changing permissions, folders or relay requires pairing the new configuration.
 
+<details>
+<summary>View the Windows workstation and separate QR codes</summary>
+
+<img src="docs/screenshots/v0.1.11/workstation.png" alt="Codex and Antigravity CLI sharing different folders in the Windows workstation" width="900">
+
+</details>
+
+### Send a screenshot to Codex
+
+In a new session, tap **+ → Select project**. Tap **+** again to take a photo or pick one from your gallery. Once the filename appears, send it with a question.
+
+<img src="docs/screenshots/v0.1.11/en-project.png" alt="Select a shared project" width="31%"> <img src="docs/screenshots/v0.1.11/en-photo.png" alt="Attach a screenshot and ask a question" width="31%"> <img src="docs/screenshots/v0.1.11/en-chat.png" alt="Continue the same Codex chat" width="31%">
+
+<details>
+<summary>Pairing, workstations and language settings</summary>
+
+<img src="docs/screenshots/v0.1.11/en-pair.png" alt="Select a gateway and scan" width="31%"> <img src="docs/screenshots/v0.1.11/en-hosts.png" alt="Switch between Codex, Antigravity CLI and DeepSeek Harness" width="31%"> <img src="docs/screenshots/v0.1.11/en-language.png" alt="Select the app language" width="31%">
+
+</details>
+
 For Antigravity, install and sign in to `agy` and confirm project writes. For standalone DeepSeek, open Harness, disable the DSH-SOLO plugin, restart Harness, then use the DeepSeek tab. The workstation checks for conflicts before showing a QR code and during sharing. It only lists its own ACP chats.
 
 **macOS** is available as a [source build](experiments/desktop-bridge/README.md). On a Mac with Xcode and Node.js 20+, install the repository dependencies, configure both relays and run `node experiments/desktop-bridge/build-desktop.mjs`. No prebuilt Mac app is included. Install Apple TestFlight before joining the iOS beta. Its available build may lag Android.
+
+<details>
+<summary>View the independent DeepSeek Harness workstation</summary>
+
+<img src="docs/screenshots/v0.1.11/harness.png" alt="Harness in standalone mode with its own ACP history" width="830">
+
+</details>
 
 ## DeepSeek Harness plugin
 
@@ -50,23 +83,9 @@ Select **Enable now**. If **Phone pairing** does not appear in the sidebar, full
 Without a version suffix, installation uses npm's `latest` stable tag. For the exact 0.1.11 build, use the [plugin archive](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo-agent-0.1.11.tgz). If the package cannot be found, switch to the **official npm registry** while mirrors catch up. Existing installations need an update or reinstall as prompted by the host; pairing data in your home directory's `.dsh-solo` can normally be retained.
 
 <details>
-<summary>Desktop plugin installation screenshots</summary>
+<summary>DeepSeek Harness plugin setup and sample Phone pairing panel</summary>
 
-**1. Add the plugin using `dsh-solo-agent`.**
-
-<img src="docs/screenshots/install-plugin-1.png" alt="Add dsh-solo-agent in the official DeepSeek Harness desktop app" width="900">
-
-**2. Select Enable now after installation.**
-
-<img src="docs/screenshots/install-plugin-2.png" alt="Enable the installed plugin" width="900">
-
-**3. Confirm the plugin is enabled.**
-
-<img src="docs/screenshots/install-plugin-3.png" alt="DSH-SOLO enabled in the plugin list" width="900">
-
-**4. Confirm the component is running and open Phone pairing.**
-
-<img src="docs/screenshots/install-plugin-4.png" alt="Running plugin and Phone pairing sidebar entry" width="900">
+<img src="docs/screenshots/v0.1.11/en-install.png" alt="DeepSeek Harness plugin setup and sample Phone pairing panel" width="900">
 
 </details>
 
@@ -87,46 +106,25 @@ Install `dsh-solo.apk` on your Android phone. Check release notes for compatible
 
 Keep DeepSeek Harness and the plugin running, with both devices online. Do not share pairing credentials. Android is available as a release APK; iOS is currently available for testing through TestFlight.
 
-<details>
-<summary>Desktop phone-pairing screenshot</summary>
-
-<img src="docs/screenshots/phone-pairing.png" alt="Scan the QR code on your own desktop Phone pairing page" width="900">
-
-The QR code in this screenshot is for demonstration. Scan the code on your own computer; resetting its device token invalidates the old QR code.
-
-</details>
-
-### 4. Usage demo
-
-[▶ Watch the full app walkthrough (about 4 minutes 13 seconds)](docs/videos/app-usage.mp4)
-
-Click the preview to open the video. It demonstrates QR pairing, selecting a desktop project, sending tasks with streaming replies, stopping tasks, approval cards, background notifications, workstation switching and desktop device revocation. The recording uses the Chinese interface.
-
-<a href="docs/videos/app-usage.mp4"><img src="docs/screenshots/app-usage-preview.jpg" alt="Watch the DSH-SOLO mobile app walkthrough" width="260"></a>
-
-**A session created on the phone appears in the selected desktop project:**
-
-<img src="docs/screenshots/app-session-desktop.png" alt="A phone-created session appears under the desktop demo project" width="900">
+### 4. Start a session in a desktop project
 
 Before sending the first task, select **+ → Select project** and choose a registered desktop project. The new session is created there; existing sessions stay in place. The project list requests names and IDs without scanning project files.
 
-The home screen gear opens **Device connection, Help, Privacy and permissions, and About DSH-SOLO**. View the installed version, open-source licenses and project links, or copy a connection report without tokens or chat content.
+The home screen gear opens **Device connection, Language, Notification alerts, Help, Privacy and permissions, and About DSH-SOLO**. View the installed version, open-source licenses and project links, or copy a connection report without tokens or chat content.
 
 ### 5. Manage multiple computers (workstations)
 
-- The **computer icon** at the top right of the home page opens the workstation menu: paired computers are listed and one tap switches; sessions, models and directories are isolated per workstation.
+- Tap the computer icon at the top right to switch workstations. After pairing, the icon identifies the connected host. Each workstation has its own sessions, models and folders.
 - **Add workstation**: pick it in the menu, then scan another computer's pairing QR (or paste its pairing code); saving stores it.
 - **Manage workstations**: rename or delete a pairing; a deleted computer must be re-scanned to connect again.
 - Re-scanning the **same computer** never adds a duplicate: the existing pairing is updated and switched to.
-
-<img src="docs/screenshots/app-many-pc.jpg" alt="Workstation menu on the app home page with two computers and add/manage entries" width="300">
 
 ### 6. Device management and per-device revocation
 
 - The desktop **Phone pairing** panel (or the fallback browser page) lists paired phones with name and last-seen time.
 - **Revoke** disconnects that phone immediately and blocks reconnection until it re-scans the current QR; all of its workstation pairings on that computer stop working.
 - **Reset token** clears every device and rotates the master key: all phones must re-scan.
-- Legacy apps do not register a device identity, so they are not listed and cannot be revoked individually; upgrade to 0.1.7.
+- Legacy apps do not register a device identity, so they are not listed and cannot be revoked individually; upgrade to the latest app.
 - The QR **refreshes automatically** on key rotation (both panel and browser page poll); always scan the code currently shown.
 
 ### 7. Background notifications and stopping tasks
@@ -136,7 +134,7 @@ The home screen gear opens **Device connection, Help, Privacy and permissions, a
 - While a session is running, the send button turns into a red **Stop**: tapping interrupts the current desktop turn and the session shows "Task stopped".
 - Sessions created or renamed on the desktop keep their titles in the app's session list automatically.
 
-<img src="docs/screenshots/app-stop.jpg" alt="Red stop button in a running session" width="300"> <img src="docs/screenshots/app-mesg.jpg" alt="Notification alerts switch in settings" width="300">
+<img src="docs/screenshots/v0.1.11/en-running.png" alt="Running task with the red Stop button" width="35%"> <img src="docs/screenshots/v0.1.11/en-settings.png" alt="Settings with language and notification controls" width="35%">
 
 ### Alternative: install a plugin archive
 

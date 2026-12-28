@@ -10,6 +10,12 @@
 
 **0.1.11 の新機能** · Android アプリとワークステーションを両方更新してください。画像入力に対応したモデルを選び、Codex のチャットで **＋** をタップして撮影するか、画像を選択します。1 回に最大 3 枚（各 10 MiB まで）送信でき、テキストは省略できます。**設定 → 言語** でシステム設定に従うか、日本語、簡体字中国語、英語、韓国語を選べます。
 
+<a href="docs/videos/guide-0.1.11-ja.mp4"><img src="docs/screenshots/v0.1.11/ja-guide.png" alt="54 秒の操作ガイドを見る" width="900"></a>
+
+[▶ 54 秒の操作ガイドを見る](docs/videos/guide-0.1.11-ja.mp4) · [MP4 をダウンロード](https://raw.githubusercontent.com/wudidiandian/dsh-solo/main/docs/videos/guide-0.1.11-ja.mp4)
+
+バージョン 0.1.11 の画面とサンプルのプロジェクト・会話を使用しています。図の QR コードはこのリポジトリを開きます。ペアリングにはご自身のパソコンのコードを使ってください。
+
 ## 接続方法を選ぶ
 
 | アプリ | スマートフォンでできること |
@@ -29,13 +35,45 @@
 
 > 引き渡したタスクはパソコン側の会話の権限で実行され、共有フォルダの外にアクセスできる場合があります。承認や停止はパソコンで行ってください。接続を切っても送信待ちのメッセージは取り消されません。
 
+<details>
+<summary>Windows 版と接続先ごとの QR コードを表示</summary>
+
+<img src="docs/screenshots/v0.1.11/workstation.png" alt="Windows で Codex と Antigravity CLI に別々のプロジェクトを共有" width="900">
+
+</details>
+
+### Codex にスクリーンショットを送る
+
+新規セッションで **＋ → プロジェクトを選択** をタップします。もう一度 **＋** を押して撮影するか写真を選び、ファイル名が表示されたら質問と一緒に送信します。
+
+<img src="docs/screenshots/v0.1.11/ja-project.png" alt="共有プロジェクトを選択" width="31%"> <img src="docs/screenshots/v0.1.11/ja-photo.png" alt="スクリーンショットを添えて質問" width="31%"> <img src="docs/screenshots/v0.1.11/ja-chat.png" alt="同じ Codex の会話で続ける" width="31%">
+
+<details>
+<summary>ペアリング、接続先の切り替え、言語設定</summary>
+
+<img src="docs/screenshots/v0.1.11/ja-pair.png" alt="ゲートウェイを選んでスキャン" width="31%"> <img src="docs/screenshots/v0.1.11/ja-hosts.png" alt="Codex、Antigravity CLI、DeepSeek Harness の切り替え" width="31%"> <img src="docs/screenshots/v0.1.11/ja-language.png" alt="アプリの表示言語を選択" width="31%">
+
+</details>
+
 ## Antigravity と DeepSeek
 
 - Antigravity は `agy` をインストールしてログインし、プロジェクトへの書き込みを許可します。CLI の履歴はワークステーションの **打开 CLI 会话** から確認できます。
 - DeepSeek Harness の「プラグイン → プラグインを追加」で `dsh-solo-agent` を入力します。インストール後にアプリを完全に終了して再起動し、スマートフォンのペアリング画面で QR コードを読み取ります。[オフライン版](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo-agent-0.1.11.tgz)を使う場合は展開して `package.json` があるフォルダを指定します。
 - 独立モードではプラグインを無効にして Harness を再起動し、ワークステーションの DeepSeek Harness タブでフォルダを追加し、書き込みを許可します。プラグインの動作中は別の QR コードを発行できません。
 
-<img src="docs/screenshots/install-plugin-1.png" alt="DeepSeek Harness でプラグインを追加する画面" width="800">
+<details>
+<summary>DeepSeek Harness プラグインの導入とペアリング画面の例</summary>
+
+<img src="docs/screenshots/v0.1.11/ja-install.png" alt="DeepSeek Harness プラグインの導入とペアリング画面の例" width="900">
+
+</details>
+
+<details>
+<summary>DeepSeek Harness の独立モードを表示</summary>
+
+<img src="docs/screenshots/v0.1.11/harness.png" alt="独自の ACP 履歴を使う独立モード" width="830">
+
+</details>
 
 ## 端末管理とトラブルシューティング
 

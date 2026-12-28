@@ -10,6 +10,12 @@
 
 **0.1.11의 새로운 기능** · Android 앱과 워크스테이션을 함께 업데이트하세요. 이미지 입력을 지원하는 모델을 선택하고 Codex 대화에서 **＋** 를 눌러 사진을 찍거나 이미지를 선택하세요. 한 번에 최대 3장(각 10 MiB 이하)을 보낼 수 있으며 텍스트는 선택 사항입니다. **설정 → 언어** 에서 시스템 설정을 따르거나 한국어, 중국어 간체, 영어, 일본어를 선택할 수 있습니다.
 
+<a href="docs/videos/guide-0.1.11-ko.mp4"><img src="docs/screenshots/v0.1.11/ko-guide.png" alt="54초 사용 가이드 보기" width="900"></a>
+
+[▶ 54초 사용 가이드 보기](docs/videos/guide-0.1.11-ko.mp4) · [MP4 다운로드](https://raw.githubusercontent.com/wudidiandian/dsh-solo/main/docs/videos/guide-0.1.11-ko.mp4)
+
+0.1.11 화면과 예시 프로젝트 및 대화를 사용했습니다. 그림의 QR 코드는 이 저장소를 엽니다. 페어링할 때는 내 컴퓨터에 표시된 코드를 스캔하세요.
+
 ## 연결 방식 선택
 
 | 프로그램 | 지원 범위 |
@@ -29,13 +35,45 @@
 
 > 컴퓨터에 전달된 작업은 해당 대화의 권한을 사용하므로 공유 폴더 밖에도 접근할 수 있습니다. 승인과 중지는 컴퓨터에서 처리하세요. 연결을 끊어도 대기열에 들어간 메시지는 취소되지 않습니다.
 
+<details>
+<summary>Windows 워크스테이션과 프로그램별 QR 코드 보기</summary>
+
+<img src="docs/screenshots/v0.1.11/workstation.png" alt="Windows에서 Codex와 Antigravity CLI에 서로 다른 프로젝트 공유" width="900">
+
+</details>
+
+### Codex에 스크린샷 보내기
+
+새 세션에서 **＋ → 프로젝트 선택** 을 누르세요. 다시 **＋** 를 눌러 사진을 찍거나 앨범에서 선택한 뒤 파일명이 표시되면 질문과 함께 보내세요.
+
+<img src="docs/screenshots/v0.1.11/ko-project.png" alt="공유 프로젝트 선택" width="31%"> <img src="docs/screenshots/v0.1.11/ko-photo.png" alt="스크린샷을 첨부해 질문하기" width="31%"> <img src="docs/screenshots/v0.1.11/ko-chat.png" alt="같은 Codex 대화에서 이어가기" width="31%">
+
+<details>
+<summary>페어링, 워크스테이션 전환 및 언어 설정</summary>
+
+<img src="docs/screenshots/v0.1.11/ko-pair.png" alt="게이트웨이를 선택하고 스캔" width="31%"> <img src="docs/screenshots/v0.1.11/ko-hosts.png" alt="Codex, Antigravity CLI, DeepSeek Harness 전환" width="31%"> <img src="docs/screenshots/v0.1.11/ko-language.png" alt="앱 언어 선택" width="31%">
+
+</details>
+
 ## Antigravity와 DeepSeek
 
 - Antigravity는 `agy`를 설치하고 로그인한 다음 쓰기 권한을 허용합니다. CLI 기록은 워크스테이션의 **打开 CLI 会话**에서 확인할 수 있습니다.
 - DeepSeek Harness에서 **플러그인 → 플러그인 추가**를 열고 `dsh-solo-agent`를 입력합니다. 설치 후 앱을 완전히 종료했다가 다시 열고 휴대폰 페어링 화면에서 코드를 스캔합니다. [오프라인 플러그인](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo-agent-0.1.11.tgz)은 압축을 풀고 `package.json`이 들어 있는 폴더를 선택합니다.
 - 독립 모드에서는 플러그인을 끄고 Harness를 재시작한 뒤 워크스테이션에서 DeepSeek Harness 탭을 엽니다. 프로젝트를 추가하고 쓰기 권한을 확인합니다. 플러그인이 실행 중이면 별도 QR 코드를 만들 수 없습니다.
 
-<img src="docs/screenshots/install-plugin-1.png" alt="DeepSeek Harness에서 플러그인 추가" width="800">
+<details>
+<summary>DeepSeek Harness 플러그인 설치와 페어링 화면 예시</summary>
+
+<img src="docs/screenshots/v0.1.11/ko-install.png" alt="DeepSeek Harness 플러그인 설치와 페어링 화면 예시" width="900">
+
+</details>
+
+<details>
+<summary>DeepSeek Harness 독립 모드 보기</summary>
+
+<img src="docs/screenshots/v0.1.11/harness.png" alt="별도 ACP 기록을 사용하는 독립 모드" width="830">
+
+</details>
 
 ## 기기 관리와 문제 해결
 

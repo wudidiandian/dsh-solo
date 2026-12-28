@@ -1,6 +1,18 @@
-# 演示视频
+# DSH-SOLO 0.1.11 · Video guides
 
-- [App 使用演示](app-usage.mp4)：约 4 分 13 秒，展示扫码配对、项目选择、任务与流式回复、停止任务、审批、后台通知、多工作站切换与设备撤销。
-- 安装与配对截图位于 `../screenshots/`，项目首页提供图解与视频入口。
+Each 54-second silent walkthrough uses sample data and the Windows and Android interfaces. Scan the QR code on your own computer to pair. The sample codes in these guides open the public repository.
 
-素材由项目维护者提供。新增视频请使用简短的英文文件名，并同步更新中英文 README 的链接。
+| Language | Walkthrough | Instructions |
+| --- | --- | --- |
+| English | [Watch the guide](guide-0.1.11-en.mp4) | [README](../../README.md) |
+| 简体中文 | [观看演示](guide-0.1.11-zh.mp4) | [操作说明](../../README_ZH.md) |
+| 日本語 | [操作ガイド](guide-0.1.11-ja.mp4) | [使い方](../../README_JA.md) |
+| 한국어 | [동영상 가이드](guide-0.1.11-ko.mp4) | [사용 방법](../../README_KO.md) |
+
+- **0:00** · Select a project and pair your phone with the workstation.
+- **0:13** · Switch hosts and open a Codex session.
+- **0:22** · Pick a shared folder, attach a photo and ask a question.
+- **0:36** · Review the response, find the stop button and continue the conversation.
+- **0:49** · Change the app language.
+
+The [screenshots](../screenshots/v0.1.11/) use the same example project. The original plugin walkthrough remains available in the [previous release](https://github.com/wudidiandian/dsh-solo/blob/v0.1.10/docs/videos/app-usage.mp4).

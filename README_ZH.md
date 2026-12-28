@@ -10,6 +10,12 @@
 
 **0.1.11 新增** · 请同时更新 Android App 和工作站。在 Codex 会话中点 **＋** 拍照或选图，可单独发图，也可附上文字。每条最多 3 张，每张不超过 10 MiB，需使用支持图片输入的模型。在 **设置 → 语言** 可选择跟随系统、简体中文、英语、日语或韩语。
 
+<a href="docs/videos/guide-0.1.11-zh.mp4"><img src="docs/screenshots/v0.1.11/zh-guide.png" alt="观看 54 秒操作演示" width="900"></a>
+
+[▶ 观看 54 秒操作演示](docs/videos/guide-0.1.11-zh.mp4) · [下载 MP4](https://raw.githubusercontent.com/wudidiandian/dsh-solo/main/docs/videos/guide-0.1.11-zh.mp4)
+
+演示使用 0.1.11 界面和示例项目、对话。图中的二维码仅指向本仓库，配对时请扫描自己电脑上的码。
+
 ## 选择连接方式
 
 | 客户端 | 手机端可用功能 |
@@ -29,9 +35,36 @@
 
 > 交给电脑的任务会沿用电脑端权限，可能超出所选目录。请在电脑端审批或停止，断开连接不会撤回排队消息。只配对可信手机。更换项目范围、权限或节点后，请重新配对。
 
+<details>
+<summary>查看 Windows 工作站和各客户端的独立二维码</summary>
+
+<img src="docs/screenshots/v0.1.11/workstation.png" alt="Windows 工作站分别为 Codex 和反重力 CLI 共享不同项目" width="900">
+
+</details>
+
+### 把截图发给 Codex
+
+在新会话点 **＋ → 选择项目**，再点 **＋** 拍照或从相册选图。等文件名出现后，附上问题一起发送。
+
+<img src="docs/screenshots/v0.1.11/zh-project.png" alt="选择已共享的项目" width="31%"> <img src="docs/screenshots/v0.1.11/zh-photo.png" alt="附上截图并提问" width="31%"> <img src="docs/screenshots/v0.1.11/zh-chat.png" alt="在原 Codex 会话中继续追问" width="31%">
+
+<details>
+<summary>查看扫码配对、切换工作站和语言设置</summary>
+
+<img src="docs/screenshots/v0.1.11/zh-pair.png" alt="选择节点并扫码" width="31%"> <img src="docs/screenshots/v0.1.11/zh-hosts.png" alt="切换 Codex、反重力 CLI 和 DeepSeek Harness" width="31%"> <img src="docs/screenshots/v0.1.11/zh-language.png" alt="选择 App 语言" width="31%">
+
+</details>
+
 反重力需要安装并登录 `agy`，确认允许写入项目。DeepSeek 独立模式需要先打开 Harness。若已启用「DSH-SOLO 手机端」插件，请直接扫插件码，或停用插件并重启 Harness 后使用工作站。工作站在出码前和共享期间检查插件冲突，独立模式仅显示自身创建的 ACP 会话。
 
 **macOS** 暂提供[源码构建说明](experiments/desktop-bridge/README.md)，本次没有发布 Mac 安装包。iPhone 需先安装 TestFlight，外部测试版的功能可能晚于 Android 正式版。
+
+<details>
+<summary>查看 DeepSeek Harness 独立工作站</summary>
+
+<img src="docs/screenshots/v0.1.11/harness.png" alt="独立模式使用自己的 ACP 会话记录" width="830">
+
+</details>
 
 ## DeepSeek Harness 插件
 
@@ -50,23 +83,9 @@ dsh-solo-agent
 省略版本号时安装 npm `latest` 标签对应的正式版；需要与本次发布完全一致的版本时，请使用 [0.1.11 插件归档](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo-agent-0.1.11.tgz)。如果提示找不到插件，请先将安装源切换到 **官方 npm 源**，国内镜像可能尚未同步。已安装的插件需要按宿主提示更新，或卸载后重新安装；通常可保留用户主目录 `.dsh-solo` 中的配对数据。
 
 <details>
-<summary>查看插件安装图解（点击展开）</summary>
+<summary>DeepSeek Harness 插件安装步骤和手机配对面板示例</summary>
 
-**① 添加插件，输入 `dsh-solo-agent`**
-
-<img src="docs/screenshots/install-plugin-1.png" alt="在 DeepSeek Harness 官方桌面版添加 dsh-solo-agent 插件" width="900">
-
-**② 安装成功后，点击「立即启用」**
-
-<img src="docs/screenshots/install-plugin-2.png" alt="插件安装成功，点击立即启用" width="900">
-
-**③ 确认插件开关已打开**
-
-<img src="docs/screenshots/install-plugin-3.png" alt="在已安装插件列表中启用 DSH-SOLO" width="900">
-
-**④ 组件显示「运行中」，打开左侧「手机配对」**
-
-<img src="docs/screenshots/install-plugin-4.png" alt="确认插件运行中并找到手机配对入口" width="900">
+<img src="docs/screenshots/v0.1.11/zh-install.png" alt="DeepSeek Harness 插件安装步骤和手机配对面板示例" width="900">
 
 </details>
 
@@ -87,46 +106,25 @@ dsh-solo-agent
 
 使用时电脑上的 DeepSeek Harness 和插件需要保持运行，电脑与手机均需联网。二维码包含设备配对凭证，请勿公开分享。Android 有正式安装包，iOS 目前通过 TestFlight 提供测试版。
 
-<details>
-<summary>查看电脑端手机配对页面（点击展开）</summary>
-
-<img src="docs/screenshots/phone-pairing.png" alt="在电脑端手机配对页显示二维码，用自己的手机 App 扫码连接" width="900">
-
-图中的二维码仅用于演示。请扫描自己电脑插件中的二维码；令牌重置后，旧二维码失效。面板下方列出已配对手机，可单设备撤销；二维码随密钥轮换自动刷新。
-
-</details>
-
-### 4. 使用演示
-
-[▶ 观看 App 完整操作视频（约 4 分 13 秒）](docs/videos/app-usage.mp4)
-
-点击下方预览图打开视频，演示扫码配对、选择电脑项目、发送任务与流式回复、停止任务、审批卡片、后台系统通知、多工作站切换与电脑端设备撤销。
-
-<a href="docs/videos/app-usage.mp4"><img src="docs/screenshots/app-usage-preview.jpg" alt="点击观看 DSH-SOLO 手机端使用演示" width="260"></a>
-
-**手机创建的会话会同步到电脑端所选项目：**
-
-<img src="docs/screenshots/app-session-desktop.png" alt="手机端发起的会话同步显示在 DeepSeek Harness 电脑端 demo 项目下" width="900">
+### 4. 在电脑项目下创建会话
 
 发送第一条任务前，点击 **＋ → 选择项目**，选择电脑端已添加的项目，新会话会创建在该项目下；已有会话保持原位置。项目列表只获取名称和标识，不扫描项目文件。
 
-主页右上角齿轮提供 **设备连接、使用帮助、隐私与权限、关于 DSH-SOLO**；可查看版本、开源许可和项目链接，或复制不含令牌及聊天内容的连接诊断。
+主页右上角齿轮提供 **设备连接、语言、通知提醒、使用帮助、隐私与权限、关于 DSH-SOLO**；可查看版本、开源许可和项目链接，或复制不含令牌及聊天内容的连接诊断。
 
 ### 5. 管理多台电脑（多工作站）
 
-- 主页右上角**电脑图标**打开工作站菜单：列出已配对电脑，点击即切换；会话、模型与目录随工作站隔离。
+- 点主页右上角的工作站图标可切换设备。连接前显示电脑图标，连接后显示对应客户端的标志。各工作站的会话、模型和目录独立。
 - **添加工作站**：菜单内点击后扫描另一台电脑的配对二维码（或粘贴配对码），保存即入库。
 - **管理工作站**：重命名或删除配对；删除后该电脑需重新扫码才能再连。
 - 重复扫描**同一台电脑**不会新增条目：自动更新既有配对并切换过去。
-
-<img src="docs/screenshots/app-many-pc.jpg" alt="App 主页展开工作站菜单，列出两台电脑与添加/管理入口" width="300">
 
 ### 6. 设备管理与单设备撤销
 
 - 电脑端**手机配对**面板（或备用浏览器页）列出已配对手机：名称、最近在线时间。
 - 点击**撤销**：该手机立即断开且无法重连，需扫描当前二维码重新配对；它在这台电脑上的所有工作站配对一并失效。
 - **重置令牌**会清空全部设备并更换主密钥：所有手机都需重新扫码。
-- 旧版 App 不注册设备身份，不会出现在列表中，也无法单独撤销；建议升级到 0.1.7。
+- 旧版 App 不注册设备身份，不会出现在列表中，也无法单独撤销；建议升级到最新版。
 - 二维码随密钥轮换**自动刷新**（面板与浏览器页均轮询），请始终扫当前显示的码。
 
 ### 7. 后台通知与停止任务
@@ -136,7 +134,7 @@ dsh-solo-agent
 - 会话运行中时输入框右侧发送按钮变为红色**停止**：点击即中断电脑端当前回合，会话内显示"任务已停止"。
 - 电脑端创建或改名的会话，名称自动同步到 App 会话列表。
 
-<img src="docs/screenshots/app-stop.jpg" alt="运行中会话的红色停止按钮" width="300"> <img src="docs/screenshots/app-mesg.jpg" alt="设置页的通知提醒开关" width="300">
+<img src="docs/screenshots/v0.1.11/zh-running.png" alt="任务运行时的红色停止按钮" width="35%"> <img src="docs/screenshots/v0.1.11/zh-settings.png" alt="设置中的语言和通知提醒" width="35%">
 
 ### 其他方式：使用插件安装包
 

@@ -211,7 +211,7 @@ class _HomePageState extends State<HomePage> {
       await _saveCurrentConfig();
     } catch (_) {
       if (mounted)
-        _toast('无法安全保存连接设置，请重试 / Unable to save connection settings');
+        _toast(AppL10n.i.saveConnectionError);
       return false;
     }
     if (!mounted ||
@@ -714,7 +714,7 @@ class _HomePageState extends State<HomePage> {
                       children: [
                         const Icon(Icons.add, size: 18),
                         const SizedBox(width: 8),
-                        Text(AppL10n.i.addWorkstation),
+                        Flexible(child: Text(AppL10n.i.addWorkstation)),
                       ],
                     ),
                   ),
@@ -724,7 +724,7 @@ class _HomePageState extends State<HomePage> {
                       children: [
                         const Icon(Icons.tune, size: 18),
                         const SizedBox(width: 8),
-                        Text(AppL10n.i.manageWorkstations),
+                        Flexible(child: Text(AppL10n.i.manageWorkstations)),
                       ],
                     ),
                   ),
@@ -733,7 +733,7 @@ class _HomePageState extends State<HomePage> {
               _StatusChip(state: state),
               IconButton(
                 icon: const Icon(Icons.settings),
-                tooltip: AppL10n.i.isEn ? 'Settings' : '设置',
+                tooltip: AppL10n.i.settings,
                 onPressed: _openSettings,
               ),
               const SizedBox(width: 4),
@@ -825,7 +825,7 @@ class _StatusChip extends StatelessWidget {
         if (state.client?.isEndToEndEncrypted == true &&
             state.isDesktopConnected)
           Tooltip(
-            message: AppL10n.i.isEn ? 'End-to-end encrypted' : '端到端加密',
+            message: AppL10n.i.encrypted,
             child: Icon(Icons.lock_outline, size: 15, color: color),
           )
         else
@@ -1022,7 +1022,7 @@ class _SnapshotViewState extends State<_SnapshotView> {
   bool _showHidden = false;
   bool _loading = true;
   AppState get state => widget.state;
-  bool get en => AppL10n.i.isEn;
+
 
   @override
   void initState() {
@@ -1066,25 +1066,24 @@ class _SnapshotViewState extends State<_SnapshotView> {
         }
       });
     } catch (_) {
-      _message(en ? 'Could not save the hidden list' : '无法保存隐藏列表');
+      _message(AppL10n.i.hiddenSaveFailed);
     } finally { _saving = false; }
   }
 
   Future<void> _archive(SessionEntry s) async {
     final client = state.client;
     final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: Text(en ? 'Archive in Codex?' : '在 Codex 中归档？'),
-      content: Text(en ? 'This moves “${s.displayTitle}” and may also archive its agent subthreads on the computer. You can restore the chat from Archived.'
-          : '「${s.displayTitle}」会在电脑上归档，关联的子代理会话也可能一起归档。可从「已归档」恢复此会话。'),
+      title: Text(AppL10n.i.archiveTitle),
+      content: Text(AppL10n.i.archiveConfirm(s.displayTitle)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppL10n.i.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(en ? 'Archive' : '归档')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(AppL10n.i.archive)),
       ],
     ));
     if (!mounted || yes != true || !identical(client, state.client)) return;
     try {
       await state.desktopAction('session.archive', id: s.id);
-      _message(en ? 'Archived in Codex' : '已在 Codex 归档');
+      _message(AppL10n.i.archiveDone);
     } catch (e) { _message(e.toString()); }
   }
 
@@ -1094,20 +1093,20 @@ class _SnapshotViewState extends State<_SnapshotView> {
       final result = await state.desktopAction('session.archived') as List;
       if (!mounted) return;
       if (result.isEmpty) {
-        _message(en ? 'No archived mobile chats in shared projects' : '共享项目中没有已归档的手机会话');
+        _message(AppL10n.i.noArchived);
         return;
       }
       final selected = await showModalBottomSheet<String>(context: context,
         showDragHandle: true, builder: (ctx) => SafeArea(child: ListView(shrinkWrap: true, children: [
-          ListTile(title: Text(en ? 'Archived mobile chats' : '已归档的手机会话')),
+          ListTile(title: Text(AppL10n.i.archivedChats)),
           for (final s in result.whereType<Map>())
             ListTile(title: Text(s['title'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
               trailing: TextButton(onPressed: () => Navigator.pop(ctx, s['id']),
-                child: Text(en ? 'Restore' : '恢复'))),
+                child: Text(AppL10n.i.restore))),
         ])));
       if (!mounted || selected == null || !identical(client, state.client)) return;
       await state.desktopAction('session.unarchive', id: selected);
-      _message(en ? 'Restored in Codex' : '已恢复到 Codex');
+      _message(AppL10n.i.restoreDone);
     } catch (e) { _message(e.toString()); }
   }
 
@@ -1133,11 +1132,11 @@ class _SnapshotViewState extends State<_SnapshotView> {
         if (canArchive || count > 0 || _showHidden)
           Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Wrap(spacing: 8, children: [
             if (canArchive) TextButton.icon(onPressed: _archived, icon: const Icon(Icons.inventory_2_outlined),
-              label: Text(en ? 'Archived' : '已归档')),
+              label: Text(AppL10n.i.archived)),
             if (count > 0 || _showHidden) TextButton.icon(
               onPressed: () => setState(() => _showHidden = !_showHidden),
               icon: Icon(_showHidden ? Icons.arrow_back : Icons.visibility_off_outlined),
-              label: Text(_showHidden ? (en ? 'Back to chats' : '返回会话') : (en ? 'Hidden ($count)' : '已隐藏（$count）'))),
+              label: Text(_showHidden ? AppL10n.i.backToChats : AppL10n.i.hiddenCount(count))),
           ])),
         if (visible.isEmpty)
           Padding(
@@ -1193,8 +1192,8 @@ class _SnapshotViewState extends State<_SnapshotView> {
                       'CLI'
                     else
                       isFromApp ? AppL10n.i.fromPhone : AppL10n.i.fromPc,
-                    if (s.desktop == 'waiting') en ? 'Queued' : '已排队',
-                    if (s.desktop == 'unknown') en ? 'Check desktop' : '待电脑确认',
+                    if (s.desktop == 'waiting') AppL10n.i.queued,
+                    if (s.desktop == 'unknown') AppL10n.i.checkDesktop,
                     if (s.model != null && s.model!.isNotEmpty)
                       AppL10n.i.modelOf(s.model!),
                     if (s.updatedAt != null && s.updatedAt!.isNotEmpty)
@@ -1227,12 +1226,12 @@ class _SnapshotViewState extends State<_SnapshotView> {
                     if (canArchive && s.fromPhone && !_showHidden)
                       PopupMenuItem(value: 'archive', enabled: !state.isBusy(s.id) && s.desktop == null,
                         child: Row(children: [const Icon(Icons.archive_outlined, size: 18), const SizedBox(width: 8),
-                          Text(en ? 'Archive in Codex' : '在 Codex 归档')])),
+                          Flexible(child: Text(AppL10n.i.archiveCodex))])),
                     if (widget.station != null)
                       PopupMenuItem(value: 'hide', enabled: !_loading, child: Row(children: [
                         Icon(_showHidden ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
                         const SizedBox(width: 8),
-                        Text(_showHidden ? (en ? 'Unhide' : '取消隐藏') : (en ? 'Hide on this phone' : '仅在此手机隐藏')),
+                        Flexible(child: Text(_showHidden ? AppL10n.i.unhide : AppL10n.i.hideOnPhone)),
                       ])),
                     if (s.deletable && !state.capabilityOff('session.delete'))
                       PopupMenuItem<String>(
@@ -1263,10 +1262,10 @@ class _SnapshotViewState extends State<_SnapshotView> {
                               color: Colors.grey,
                             ),
                             const SizedBox(width: 6),
-                            Text(
+                            Flexible(child: Text(
                               AppL10n.i.pcSessionNoDelete,
                               style: const TextStyle(color: Colors.grey),
-                            ),
+                            )),
                           ],
                         ),
                       ),

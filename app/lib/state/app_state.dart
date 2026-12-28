@@ -95,7 +95,7 @@ class PendingAttachment {
     this.progress,
   });
 
-  /// upload=手机上传已落盘 / file=电脑已有文件 / url=在线文档链接
+  /// upload=电脑已接收（路径或临时图片标识） / file=电脑已有文件 / url=在线文档链接
   final String kind;
   final String name;
   final String? path;
@@ -350,6 +350,7 @@ class AppState extends ChangeNotifier {
     if (c == null) throw StateError('relay not connected');
     // 断线重连窗口内不直接报错：等待自动重连（最多 8s）再上传
     await _ensureDesktop(c);
+    if (capabilityOff('fileUpload')) throw StateError(AppL10n.i.noImageUpload);
     if (bytes.length > maxUploadBytes) {
       throw Exception(AppL10n.i.fileTooLarge(bytes.length / (1 << 20)));
     }
@@ -417,6 +418,7 @@ class AppState extends ChangeNotifier {
       if (path.isEmpty) throw Exception(AppL10n.i.uploadNoPath);
       // 换成带路径的最终条目（进度态 → 就绪态）
       final idx = pendingAttachments.indexOf(placeholder);
+      if (idx < 0 || !identical(c, client)) throw StateError(AppL10n.i.desktopUnavailable);
       pendingAttachments[idx] = PendingAttachment(
         kind: 'upload',
         name: name,
@@ -820,14 +822,29 @@ class AppState extends ChangeNotifier {
       throw StateError(AppL10n.i.desktopUnavailable);
     }
     await _ensureDesktop(c);
+    final queued = action == 'session.queue'
+        ? List.of(pendingAttachments)
+        : <PendingAttachment>[];
+    if (queued.isNotEmpty && hostCapabilities['imageQueue'] != true) {
+      throw StateError(AppL10n.i.imageQueueUnavailable);
+    }
+    if (queued.any((a) => a.progress != null)) {
+      throw StateError(AppL10n.i.attachmentStillUploading);
+    }
     final response = await c.rpc(action, {
       'sessionId': ?id,
       'prompt': ?text,
       'operationId': ?operationId,
+      if (queued.isNotEmpty) 'attachments': [for (final a in queued) a.toJson()],
     }, sessionId: id);
     if (!identical(c, client)) throw StateError(AppL10n.i.desktopUnavailable);
     final p = response.payloadMap;
     if (p['ok'] != true) throw StateError(p['error'] ?? AppL10n.i.unknownError);
+    final result = p['result'];
+    if (queued.isNotEmpty && result is Map && result['queued'] == true && result['sessionId'] == id) {
+      pendingAttachments.removeWhere(queued.contains);
+      notifyListeners();
+    }
     return p['result'];
   }
 
@@ -864,7 +881,8 @@ class AppState extends ChangeNotifier {
     }
     // 全局选择只作为新会话默认；已有会话的模型由显式切换决定，不随消息隐式改
     final mid = modelId ?? (useGlobalModel ? selectedModelId : null);
-    final atts = [for (final a in pendingAttachments) a.toJson()];
+    final sent = List.of(pendingAttachments);
+    final atts = [for (final a in sent) a.toJson()];
     return c
         .rpc(CmdAction.sessionPrompt, {
           if (sessionId != null) 'sessionId': sessionId,
@@ -872,9 +890,10 @@ class AppState extends ChangeNotifier {
           if (mid != null && mid.isNotEmpty) 'modelId': mid,
           'prompt': text,
           if (atts.isNotEmpty) 'attachments': atts,
+          if (atts.isNotEmpty && hostKind == HostKind.codex) 'supportsImageQueue': true,
         }, sessionId: sessionId)
         .then((resp) {
-          if (resp.payloadMap['ok'] == true) pendingAttachments.clear();
+          if (resp.payloadMap['ok'] == true) pendingAttachments.removeWhere(sent.contains);
           notifyListeners();
           return resp;
         });

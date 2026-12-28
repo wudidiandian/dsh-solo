@@ -21,7 +21,7 @@ class _InteractionCardState extends State<InteractionCard> {
   bool _sending = false;
   String? _error;
   bool get _approval => widget.request['type'] == 'approval';
-  String tr(String zh, String en) => AppL10n.i.isEn ? en : zh;
+
   List<Map> get _questions =>
       (widget.request['questions'] as List? ?? []).whereType<Map>().toList();
 
@@ -36,7 +36,7 @@ class _InteractionCardState extends State<InteractionCard> {
     } catch (e) {
       if (mounted) {
         setState(
-          () => _error = tr('提交失败：', 'Submission failed: ') + e.toString(),
+          () => _error = AppL10n.i.submissionFailed + e.toString(),
         );
       }
     } finally {
@@ -71,8 +71,8 @@ class _InteractionCardState extends State<InteractionCard> {
         children: [
           Text(
             _approval
-                ? tr('等待权限审批', 'Permission approval required')
-                : tr('等待你的回答', 'Your answer is needed'),
+                ? AppL10n.i.permissionRequired
+                : AppL10n.i.answerNeeded,
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
           if (_approval) ...[
@@ -81,7 +81,7 @@ class _InteractionCardState extends State<InteractionCard> {
               SelectionArea(child: Text(widget.request['reason'].toString())),
             if ((widget.request['details']?.toString() ?? '').isNotEmpty)
               ExpansionTile(
-                title: Text(tr('查看操作详情', 'Operation details')),
+                title: Text(AppL10n.i.operationDetails),
                 children: [
                   SelectionArea(
                     child: Text(
@@ -93,10 +93,7 @@ class _InteractionCardState extends State<InteractionCard> {
               ),
             const SizedBox(height: 8),
             Text(
-              tr(
-                '仅决定本次操作，不会修改电脑的全局权限。',
-                'This decides this operation only, not global computer permissions.',
-              ),
+              AppL10n.i.permissionScope,
               style: Theme.of(context).textTheme.bodySmall,
             ),
             Wrap(
@@ -106,13 +103,13 @@ class _InteractionCardState extends State<InteractionCard> {
                   onPressed: _sending
                       ? null
                       : () => _submit({'approved': false}),
-                  child: Text(tr('拒绝', 'Deny')),
+                  child: Text(AppL10n.i.deny),
                 ),
                 FilledButton(
                   onPressed: _sending
                       ? null
                       : () => _submit({'approved': true}),
-                  child: Text(tr('允许一次', 'Allow once')),
+                  child: Text(AppL10n.i.allowOnce),
                 ),
               ],
             ),
@@ -169,10 +166,7 @@ class _InteractionCardState extends State<InteractionCard> {
                 minLines: 1,
                 maxLines: 4,
                 decoration: InputDecoration(
-                  labelText: tr(
-                    '补充或输入你的回答',
-                    'Your own answer or additional details',
-                  ),
+                  labelText: AppL10n.i.customAnswer,
                   counterText: '',
                 ),
                 onChanged: (_) => setState(() {}),
@@ -184,7 +178,7 @@ class _InteractionCardState extends State<InteractionCard> {
               children: [
                 OutlinedButton(
                   onPressed: _sending ? null : () => _submit({'skipped': true}),
-                  child: Text(tr('跳过', 'Skip')),
+                  child: Text(AppL10n.i.skip),
                 ),
                 FilledButton(
                   onPressed: _sending || !_complete
@@ -206,7 +200,7 @@ class _InteractionCardState extends State<InteractionCard> {
                               },
                           ],
                         }),
-                  child: Text(tr('提交回答', 'Submit answers')),
+                  child: Text(AppL10n.i.submitAnswers),
                 ),
               ],
             ),

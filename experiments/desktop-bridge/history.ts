@@ -5,6 +5,7 @@ import { HOST_HISTORY_OFFSET } from '../../packages/agent/src/core.js'
 import type { SessionEvent } from '../../packages/protocol/src/index.js'
 import { key, pages, type Project } from './projects.js'
 import type { Rpc } from './rpc.js'
+import { caption } from './images.js'
 
 export function append(events: SessionEvent[], event: SessionEvent) {
   const seq = events.length
@@ -80,7 +81,8 @@ export async function codexHistory(rpc: Rpc, id: string, root: Project) {
     for (const item of turn.items) {
       if (item.type === 'userMessage') {
         const text = item.content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
-        append(events, message('user', text || '[非文字消息]'))
+        const count = item.content.filter((c: any) => c.type === 'image' || c.type === 'localImage').length
+        append(events, message('user', caption(text, count) || '[非文字消息]'))
       }
       if (!started) {
         append(events, { kind: 'turn/start', data: {} })

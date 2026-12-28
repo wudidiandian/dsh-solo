@@ -5,6 +5,7 @@
 /// 2. 断线自动重连（指数退避 + 抖动）
 /// 3. rpc() 按 reqId 关联 rpc.response，超时抛 TimeoutException
 /// 4. requestSync() 在重连后按 lastSeqId 请求差量补发
+import '../l10n/app_l10n.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -294,7 +295,7 @@ class RelayClient {
     if (encryptionKey == null || encryptionKey!.isEmpty) {
       if (!allowUnencryptedForTests) {
         _encryptionFailure(
-          '请重新扫描新版插件二维码，或粘贴完整加密配对码 / Scan the updated plugin QR code',
+          AppL10n.i.rescan,
         );
         return;
       }
@@ -393,7 +394,7 @@ class RelayClient {
     }
     if (env.type == MsgType.helloOk) {
       if (env.payloadMap['e2ee'] != 1) {
-        _encryptionFailure('中转服务需要升级才能使用端到端加密 / Relay upgrade required');
+        _encryptionFailure(AppL10n.i.upgradeRelay);
         return;
       }
       final hello = await secure.hello();
@@ -417,13 +418,13 @@ class RelayClient {
     if (env.type == 'e2ee.close') {
       if (env.payloadMap['reason'] == 'authentication-failed') {
         _encryptionFailure(
-          '加密配对验证失败，请重新扫码 / Encryption authentication failed; pair again',
+          AppL10n.i.pairFailed,
         );
         return;
       }
       if (env.payloadMap['reason'] == 'device-revoked') {
         _encryptionFailure(
-          '此设备已被电脑端撤销，请重新扫码配对 / This device was revoked; scan the QR to pair again',
+          AppL10n.i.revoked,
         );
         return;
       }

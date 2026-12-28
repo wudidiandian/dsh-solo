@@ -208,7 +208,7 @@ class _ConversationMarkdownState extends State<ConversationMarkdown>
                   _blocks = null;
                 }),
                 child: Text(
-                  AppL10n.i.isEn ? 'Continue this reply' : '继续展开这条回复',
+                  AppL10n.i.expandReply,
                 ),
               ),
           ],

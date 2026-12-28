@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { mkdtempSync, mkdirSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -14,6 +14,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import { SecureInitiator } from '../../packages/agent/src/e2ee.js'
 import { makeEnvelope } from '../../packages/protocol/src/index.js'
 import { allowed, startPhone, stationDir } from './phone.js'
+import { ImageUploads } from './images.js'
 import { latestStatus } from './history.js'
 import { CodexSync } from './codex-sync.js'
 import { hash } from './projects.js'
@@ -187,6 +188,36 @@ async function until<T>(get: () => T) {
   }
   throw Error('Missing expected event')
 }
+test('image handles are bounded, peer-scoped, expiring and never resolve paths or URLs', t => {
+  const store = new ImageUploads()
+  t.after(() => store.close())
+  const image = readFileSync('app/assets/hosts/codex.png')
+  const bytes = Buffer.concat([image, Buffer.alloc(256 * 1024)])
+  const offer = {transferId: 'picture', size: bytes.length, chunks: 2}
+  const chunk = (index: number) => ({transferId: 'picture', index,
+    data: bytes.subarray(index * 262144, (index + 1) * 262144).toString('base64')})
+  assert.throws(() => store.receive('A','file.offer',{...offer, size: 11 << 20, chunks: 44}))
+  store.receive('A','file.offer',offer)
+  assert.throws(() => store.receive('B','file.chunk',chunk(0)))
+  assert.throws(() => store.receive('A','file.chunk',chunk(1)))
+  store.receive('A','file.chunk',chunk(0))
+  const file = store.receive('A','file.chunk',chunk(1))
+  const ref = {kind: 'upload' as const, name:'a.png', path:file.path}
+  assert.throws(() => store.resolve('B',[ref]))
+  assert.throws(() => store.resolve('A',[{...ref, path: '/tmp/private.png'}]))
+  assert.throws(() => store.resolve('A',[{...ref, kind: 'url', url:'http://localhost'}]))
+  assert.throws(() => store.resolve('A',[ref,ref]))
+  const resolved = store.resolve('A',[ref])
+  assert.equal(resolved.urls[0], 'data:image/png;base64,' + bytes.toString('base64'))
+  resolved.consume()
+  assert.throws(() => store.resolve('A',[ref]))
+  store.receive('A','file.offer',{transferId:'bad',size:4,chunks:1})
+  assert.throws(() => store.receive('A','file.chunk',{transferId:'bad',index:0,data:'dGVzdA=='}))
+  store.receive('A','file.offer',offer)
+  t.mock.method(Date,'now',() => Number.MAX_SAFE_INTEGER)
+  assert.throws(() => store.receive('A','file.chunk',chunk(0)))
+})
+
 for (const engine of ['codex', 'antigravity', 'deepseek-harness'] as const) test('encrypted loopback: phone -> AgentCore -> simulated ' + engine, async t => {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
   t.after(() => {
@@ -260,7 +291,18 @@ for (const engine of ['codex', 'antigravity', 'deepseek-harness'] as const) test
   assert.equal((await dispatch('session.prompt', { prompt, projectId, attachments: [{}] })).ok, false)
   assert.equal((await dispatch('session.prompt', { prompt, projectId, modelId: 'hidden' })).ok, false)
   assert.equal(calls.length, 0)
-  const sessionId = (await dispatch('session.prompt', { prompt, projectId })).result.sessionId
+  const image = readFileSync('app/assets/hosts/codex.png')
+  const offer = await dispatch('file.offer', {transferId:'img',name:'test.png',size:image.length,chunks:1})
+  assert.equal(snapshot.payload.capabilities.fileUpload, engine === 'codex')
+  assert.equal(offer.ok, engine === 'codex')
+  let attachments
+  if (engine === 'codex') {
+    const result = await dispatch('file.chunk', {transferId:'img',index:0,data:image.toString('base64')})
+    assert.equal(result.ok, true)
+    attachments = [{kind:'upload', name:'test.png',path:result.result.path}]
+    assert.match(result.result.path, /^image:/)
+  }
+  const sessionId = (await dispatch('session.prompt', { prompt, projectId, attachments })).result.sessionId
   if (engine !== 'codex') {
     assert.equal(sessionId, 'agy1')
     assert.equal(snapshot.payload.capabilities.interactions, true)
@@ -287,6 +329,9 @@ for (const engine of ['codex', 'antigravity', 'deepseek-harness'] as const) test
   assert.equal(calls[0].params.sandbox, 'read-only')
   assert.equal(calls[0].params.model, 'local-default')
   assert.equal(calls[1].params.input[0].text, prompt)
+  assert.deepEqual(calls[1].params.input[1], {type:'image', url:'data:image/png;base64,'+image.toString('base64')})
+  assert.equal((await dispatch('session.prompt',{prompt,projectId,attachments})).ok,false)
+  assert.ok(!JSON.stringify(packets).includes(image.toString('base64').slice(0,48)))
   assert.equal((await dispatch('session.prompt', { prompt, sessionId })).ok, false)
   const ids = { threadId: sessionId, turnId: 'r1' }
   rpc.onEvent('item/agentMessage/delta', { ...ids, delta: '回复' })
@@ -468,13 +513,18 @@ if (process.env.DSH_TEST_CODEX === '1') test('real Codex stdio + local Responses
   let requests = 0
   let finishTurn!: () => void
   const hold = new Promise<void>(resolve => { finishTurn = resolve })
+  const image = 'data:image/png;base64,' + readFileSync('app/assets/hosts/codex.png').toString('base64')
+  const imageRequests: number[] = []
   const server = createServer(async (req, res) => {
-    req.resume()
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(chunk)
     if (req.method !== 'POST' || req.url !== '/v1/responses') {
       res.writeHead(404).end()
       return
     }
     requests++
+    const body = Buffer.concat(chunks).toString()
+    if (body.includes('input_image') && body.includes('data:image/')) imageRequests.push(requests)
     if (requests === 6) await hold
     const item = { type: 'message', id: 'msg_local', role: 'assistant', content: [] }
     const answer = { ...item, content: [{ type: 'output_text', text: 'local reply', annotations: [] }] }
@@ -571,8 +621,9 @@ if (process.env.DSH_TEST_CODEX === '1') test('real Codex stdio + local Responses
   const own = await phone.createSession({ projectId: id })
   const mine: any[] = []
   phone.onSessionEvent((_, e) => mine.push(e))
-  await own.submitPrompt('from phone')
+  await own.submitPrompt('', [image])
   await until(() => mine.some(e => e.kind === 'turn/end'))
+  assert.ok(imageRequests.includes(5), 'Codex should pass a mobile image to the model')
   await wait(500)
   const desktop = launch('codex', cwd, () => {}, env)
   t.after(() => desktop.stop())
@@ -619,13 +670,14 @@ if (process.env.DSH_TEST_CODEX === '1') test('real Codex stdio + local Responses
   assert.ok((await paired.listSessions() as any[]).some(v => v.id === nativeId && v.origin === 'desktop'))
   await assert.rejects(paired.getSession(nativeId), {code:'CODEX_THREAD_BUSY'})
   const follow = {sessionId:nativeId, prompt:'继续桌面原会话', operationId:'queue-from-desktop'}
-  await paired.desktopAction('session.queue',follow)
+  await paired.desktopAction('session.queue',follow,[image])
   for (let i = 0; i < 40; i++) {
     await wait(250)
     await paired.desktopAction('session.sync', follow)
     if ((await paired.readHistory!(nativeId)).length === 8) break
   }
   assert.equal(requests, 8)
+  assert.ok(imageRequests.includes(8), 'Codex should pass a queued image to the model')
   assert.equal((await paired.readHistory!(nativeId)).length,8)
   await assert.rejects(paired.desktopAction('session.archive',follow))
   desktop.stop()

@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { checkRoot, hash, key, pages, type Project } from './projects.js'
 import { latestStatus, verifyThread } from './history.js'
 import type { Rpc } from './rpc.js'
+import { codexInput } from './images.js'
 
-type Receipt = { op: string, text: string, previous: string[], time: number, pending: boolean }
+type Receipt = { op: string, text: string, images?: string, previous: string[], time: number, pending: boolean }
 type Row = { id: string, root: Project, title: string }
 export type DesktopStatus = 'waiting' | 'running' | 'unknown'
 
@@ -122,13 +123,14 @@ export class CodexSync {
       } finally { await worker.close() }
     } finally { this.mutating.delete(id) }
   }
-  async submit(row: Row, text: string, op: string) {
+  async submit(row: Row, text: string, op: string, images?: string[]) {
     const { id } = row
     if (!this.queue || !this.writable || !this.rpc.enqueue || !/^[a-zA-Z0-9_-]{8,96}$/.test(op) ||
-        !text.trim() || text.length > 12000 || text.includes('\0')) throw Error('无法交给电脑，请检查授权和文字长度')
+        (!text.trim() && !images?.length) || text.length > 12000 || text.includes('\0')) throw Error('无法交给电脑，请检查授权和文字长度')
     const last = this.receipt(id)
+    const imageHash = images?.length ? hash(images) : undefined
     if (this.locked(id) || last?.pending || last?.op === op ||
-        (last?.text === hash(text.replace(/\r\n/g, '\n').trim()) && Date.now() - last.time < 15000)) throw Error('已提交过任务，请等待同步，勿重复发送')
+        (last?.text === hash(text.replace(/\r\n/g, '\n').trim()) && last.images === imageHash && Date.now() - last.time < 15000)) throw Error('已提交过任务，请等待同步，勿重复发送')
     if (Date.now() - (this.admissions.get(id) ?? 0) > 120000) throw Error('请重新检查会话占用状态')
     this.mutating.add(id)
     try {
@@ -140,8 +142,23 @@ export class CodexSync {
       checkRoot(current.root)
       this.admissions.delete(id)
       // Write before dispatch. A lost reply or restart must not trigger another submission.
-      this.save(id, { op, text: hash(text.replace(/\r\n/g, '\n').trim()), previous: turns.map(t => t.id), time: Date.now(), pending: true })
-      await this.rpc.enqueue(id, text, current.root.cwd)
+      const receipt = { op, text: hash(text.replace(/\r\n/g, '\n').trim()), images: imageHash,
+        previous: turns.map(t => t.id), time: Date.now(), pending: true }
+      this.save(id, receipt)
+      if (images?.length) {
+        // The CLI queue flag only takes text. Keep the images off the command line.
+        const result = await this.rpc.request('thread/queue/add', {
+          threadId: id, clientUserMessageId: op, input: codexInput(text, images),
+        }).catch(err => {
+          // A definite protocol rejection is different from losing an acknowledgement.
+          if (err.code === -32601 || err.code === -32602) {
+            this.save(id, { ...receipt, pending: false })
+            throw Error('此版本 Codex 不支持图片排队，请在电脑关闭该会话后重试或升级 Codex。')
+          }
+          throw err
+        })
+        if (!result?.queuedSubmission) throw Error('Codex 未确认图片消息入队')
+      } else await this.rpc.enqueue(id, text, current.root.cwd)
     } finally { this.mutating.delete(id) }
   }
   poll(row: Row, update: (busy: boolean) => boolean) {

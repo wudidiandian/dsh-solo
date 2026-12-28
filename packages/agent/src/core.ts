@@ -42,7 +42,7 @@ export interface AgentSessionLike {
   id: string
   model?: string
   setModel(modelId: string): Promise<void>
-  submitPrompt(prompt: string): Promise<void>
+  submitPrompt(prompt: string, images?: string[]): Promise<void>
 }
 
 export interface HarnessServices {
@@ -84,6 +84,11 @@ export interface AgentCoreOptions {
   stateDir?: string
   /** 工作区白名单根目录（session.prompt 的 file 附件只允许引用这些目录内的文件） */
   workspaceRoots?: string[]
+  /** Native image hosts must never fall back to desktop paths or URL fetches. */
+  resolveImages?: (peer: string | undefined, refs: PromptAttachment[]) => {
+    urls: string[]
+    consume(): void
+  }
   /** Called after a token reset so the relay client reconnects with the new token */
   rotateDeviceToken?: (newToken: string) => void | Promise<void>
   /** 已配对设备注册表（device.register / list / revoke） */
@@ -544,6 +549,7 @@ export class AgentCore {
         case 'session.prompt': {
           const data = payload.data as SessionPromptData
           if (data.sessionId && data.projectId) throw new Error('Select a project when creating a new session; existing sessions cannot be moved')
+          const images = data.attachments != null ? this.opts.resolveImages?.(env.peerId, data.attachments) : undefined
           let session = data.sessionId
             ? await this.opts.services.getSession(data.sessionId)
             : null
@@ -556,9 +562,15 @@ export class AgentCore {
             await session.setModel(data.modelId)
           }
           // 附件解析（upload/file 校验路径、url 抓取落盘），失败整体报错
-          const attachNote = await this.resolveAttachments(data.attachments)
-          if (!isActive()) return
-          await session.submitPrompt(attachNote ? `${data.prompt}\n\n${attachNote}` : data.prompt)
+          if (images) {
+            if (!isActive()) return
+            await session.submitPrompt(data.prompt, images.urls)
+            images.consume()
+          } else {
+            const attachNote = await this.resolveAttachments(data.attachments)
+            if (!isActive()) return
+            await session.submitPrompt(attachNote ? `${data.prompt}\n\n${attachNote}` : data.prompt)
+          }
           respond(true, { sessionId: session.id })
           break
         }
@@ -679,6 +691,13 @@ export class AgentCore {
           respond(false, undefined, `unknown action: ${String((payload as { action: string }).action)}`)
       }
     } catch (err) {
+      // Older apps automatically queue text alone on this error. Keep the draft instead.
+      if ((err as { code?: unknown })?.code === 'CODEX_THREAD_BUSY' && this.opts.resolveImages &&
+          payload.action === 'session.prompt' && (payload.data as SessionPromptData)?.attachments &&
+          (payload.data as SessionPromptData).supportsImageQueue !== true) {
+        respond(false, undefined, 'Update the phone app to hand off images, or close this chat on the desktop and retry.')
+        return
+      }
       respond(false, undefined, err instanceof Error ? err.message : String(err),
         (err as { code?: unknown })?.code === 'CODEX_THREAD_BUSY' ? 'CODEX_THREAD_BUSY' : undefined)
     }

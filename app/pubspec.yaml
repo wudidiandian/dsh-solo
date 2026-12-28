@@ -1,13 +1,15 @@
 name: dsh_solo
 description: "DSH-SOLO 移动端遥控器：随时随地掌控电脑上的 AI 任务"
 publish_to: 'none'
-version: 0.1.10+36
+version: 0.1.11+39
 
 environment:
   sdk: ^3.13.5
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   cupertino_icons: ^1.0.8
   # WebSocket 客户端（VM / Android / Web 三端通用实现）

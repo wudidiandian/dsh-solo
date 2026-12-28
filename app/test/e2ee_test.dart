@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dsh_solo/l10n/app_l10n.dart';
 import 'package:dsh_solo/protocol/envelope.dart';
 import 'package:dsh_solo/relay/e2ee.dart';
 import 'package:dsh_solo/relay/relay_client.dart';
@@ -96,11 +97,16 @@ void main() {
     expect(replay['error'], isNotNull);
   });
   test('missing pairing key never opens a plaintext WebSocket', () async {
-    final client = RelayClient(url: 'ws://127.0.0.1:1/ws', deviceToken: token);
-    client.start();
-    await waitFor(() => client.status == RelayStatus.fatal);
-    expect(client.lastError, contains('二维码'));
-    client.stop();
+    final previous = AppL10n.i.languageCode;
+    addTearDown(() => AppL10n.init(previous));
+    for (final code in AppL10n.languages.keys) {
+      AppL10n.init(code);
+      final client = RelayClient(url: 'ws://127.0.0.1:1/ws', deviceToken: token);
+      client.start();
+      await waitFor(() => client.status == RelayStatus.fatal);
+      expect(client.lastError, contains(code == 'zh' ? '二维码' : 'QR'));
+      client.stop();
+    }
   });
   test('an old relay cannot downgrade encrypted pairing or supply a plaintext snapshot', () async {
     final relay = FakeRelay(

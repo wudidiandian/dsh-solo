@@ -13,17 +13,18 @@ import { generateToken, resolveDeviceToken } from '../../packages/agent/src/toke
 import { SoloRelayClient } from '../../packages/agent/src/ws-client.js'
 import { makeEnvelope, type Envelope } from '../../packages/protocol/src/index.js'
 import { createHost } from './host.js'
+import { ImageUploads } from './images.js'
 import type { Engine, Rpc } from './rpc.js'
 
-export function allowed(action: string, data: any) {
+export function allowed(action: string, data: any, images = false) {
   if (action === 'interaction.respond') return typeof data?.requestId === 'string' && typeof data.response?.approved === 'boolean'
   if (action === 'device.token.get' || action === 'device.register' || action === 'project.list') return true
   if (action === 'session.fork' || action === 'session.history' || action === 'session.interrupt' || action === 'session.rename') {
     return typeof data?.sessionId === 'string'
   }
   return action === 'session.prompt' && typeof data?.prompt === 'string' &&
-    data.prompt.trim().length > 0 && data.prompt.length <= 32_768 &&
-    data.attachments == null && data.cwd == null &&
+    (data.prompt.trim().length > 0 || (images && data.attachments?.length > 0)) && data.prompt.length <= 32_768 &&
+    (data.attachments == null || (images && Array.isArray(data.attachments))) && data.cwd == null &&
     (data.modelId == null || (data.sessionId == null && typeof data.modelId === 'string'))
 }
 
@@ -61,6 +62,12 @@ export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
   const client = new SoloRelayClient({
     url: relayUrl, deviceToken, encryptionKey, deviceKeys: () => devices.keys(), agentInfo: 'dsh-solo-local',
   })
+  const uploads = engine === 'codex' ? new ImageUploads() : undefined
+  const owner = (peer?: string) => {
+    if (!peer) return ''
+    const device = client.deviceIdOf(peer)
+    return device ? 'device:' + device : 'peer:' + peer
+  }
   const log = (message: string) => console.log('[bridge]', new Date().toLocaleTimeString(), message)
   client.on('error', () => log('中转连接出现错误，请检查网络与节点配置'))
   let lastMobileActivity = 0
@@ -88,6 +95,7 @@ export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
     relay.emit('connected')
   })
   client.on('disconnected', () => {
+    uploads?.clear()
     lastMobileActivity = 0
     quiet = false
     approvals.cancel()
@@ -98,23 +106,38 @@ export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
     quiet = false
     lastMobileActivity = Date.now()
     const { action, data } = (env.payload || {}) as { action: string, data: any }
+    const reply = (payload: object) => client.send(makeEnvelope('rpc.response', payload, { reqId: env.reqId, peerId: env.peerId }))
+    if (uploads && env.reqId && (action === 'file.offer' || action === 'file.chunk')) {
+      try { reply({ ok: true, result: uploads.receive(owner(env.peerId), action, data) }) }
+      catch (err) { reply({ ok: false, error: (err as Error).message }) }
+      return
+    }
     if (sync && env.reqId && (action === 'session.sync' ||
         (write && ['session.archive','session.archived','session.unarchive'].includes(action)) ||
         (queue && action === 'session.dismiss_wait') ||
         (queue && action === 'session.queue' && typeof data?.prompt === 'string' &&
-          typeof data.operationId === 'string' && !data.attachments)) &&
+          typeof data.operationId === 'string')) &&
         (action === 'session.archived' || typeof data?.sessionId === 'string')) {
-      const reply = (payload: object) => client.send(makeEnvelope('rpc.response', payload, { reqId: env.reqId, peerId: env.peerId }))
-      void services.desktopAction(action, data).then(result => reply({ ok: true, result }),
+      void (async () => {
+        const images = action === 'session.queue' && data.attachments != null
+          ? uploads!.resolve(owner(env.peerId), data.attachments) : undefined
+        const result = await services.desktopAction(action, data, images?.urls)
+        images?.consume()
+        return result
+      })().then(result => reply({ ok: true, result }),
         err => reply({ ok: false, error: err.code ? '操作未完成，请检查电脑端会话状态' : err.message }))
-    } else if (allowed(action, data)) relay.emit('command', env)
-    else client.send(makeEnvelope('rpc.response', { ok: false, error: '当前仅支持文字任务，模型可在新建会话时选择。' },
+    } else if (allowed(action, data, !!uploads)) relay.emit('command', env)
+    else client.send(makeEnvelope('rpc.response', { ok: false, error: uploads
+      ? '请使用文字或手机上传的图片，模型只能在新建会话时选择。'
+      : '当前仅支持文字任务，模型可在新建会话时选择。' },
       { reqId: env.reqId, peerId: env.peerId }))
   })
   core = new AgentCore(relay, {
     services, stateDir, interactions: approvals,
+    resolveImages: uploads ? (peer, refs) => uploads.resolve(owner(peer), refs) : undefined,
     deviceToken, relayUrl, devices,
     async rotateDeviceToken(token) {
+      uploads?.clear()
       approvals.cancel()
       await devices.clear()
       encryptionKey = await rotate()
@@ -131,7 +154,7 @@ export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
         'session.fork': engine === 'codex' && !!stateDir && !!rpc.openWriter,
         'session.sync': sync, 'session.queue': queue, 'session.archive': sync && !!write,
         'session.delete': false, 'session.rename': engine === 'codex', 'session.setModel': false, projects: true,
-        interactions: !!write, models: true, fileUpload: false },
+        interactions: !!write, models: true, fileUpload: !!uploads, imageQueue: queue },
     }),
   })
   const pairing = new PairingServer({
@@ -158,6 +181,7 @@ export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
   if (!options.embedded) pairing.start()
   client.start()
   function close() {
+    uploads?.close()
     services.close()
     clearInterval(monitor)
     pairing.stop()

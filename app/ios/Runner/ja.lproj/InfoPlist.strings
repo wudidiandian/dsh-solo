@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "パソコンのペアリング用QRコードの読み取りと、添付する写真の撮影に使用します。";
+"NSLocalNetworkUsageDescription" = "ローカルネットワーク上に設置した中継サーバーに接続します。";
+"NSPhotoLibraryUsageDescription" = "添付して送信する写真を選択するために使用します。";

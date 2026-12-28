@@ -1,5 +1,6 @@
 import { denyRequest } from './rpc.js'
 import { append, message, codexHistory, replay, verifyThread } from './history.js'
+import { caption, codexInput } from './images.js'
 import { checkRoot, hash, key, pages, project, type Project } from './projects.js'
 import { appendFileSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -18,7 +19,7 @@ type Session = {
 
 export type HostOptions = { projects?: Project[], persistent?: boolean, write?: boolean, approvals?: Approvals, stateDir?: string, queue?: boolean }
 type BridgeActions = {
-  desktopAction(action: string, data: any): Promise<unknown>
+  desktopAction(action: string, data: any, images?: string[]): Promise<unknown>
   close(): void
 }
 export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () => void,
@@ -311,7 +312,7 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
       id: s.id,
       model: s.model,
       async setModel() { throw Error('Use the desktop default model') },
-      async submitPrompt(text: string) {
+      async submitPrompt(text: string, images?: string[]) {
         checkRoot(s.root)
         if (s.turn || s.busy) throw Error('This session is already running')
         if (!s.attached) throw Error('会话已释放，请重试')
@@ -319,8 +320,9 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
         const turn: Turn = { text: '' }
         s.turn = turn
         s.updatedAt = Date.now()
-        s.title ||= label + ' · ' + text.slice(0, 42)
-        record(s, message('user', text))
+        const display = caption(text, images?.length ?? 0)
+        s.title ||= label + ' · ' + display.slice(0, 42)
+        record(s, message('user', display))
         record(s, { kind: 'turn/start', data: {} })
         changed()
         if (acp) {
@@ -341,7 +343,7 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
         }
         try {
           const r = await (s.writer?.rpc ?? rpc).request('turn/start', {
-            threadId: s.id, input: [{ type: 'text', text, text_elements: [] }],
+            threadId: s.id, input: codexInput(text, images),
           })
           if (!r?.turn?.id) throw Error('Missing turn ID')
           turn.id = r.turn.id
@@ -386,7 +388,7 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
       for (const timer of watches.values()) clearInterval(timer)
       watches.clear()
     },
-    async desktopAction(action, data) {
+    async desktopAction(action, data, images) {
       if (!sync || closed) throw Error('Codex 工作站不可用')
       if (action === 'session.archived') return sync.archived()
       const id = data.sessionId
@@ -405,7 +407,7 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
       if (s && (s.turn || s.attached || s.loading || s.releasing)) throw Error('请等待任务结束')
       if (action === 'session.queue') {
         const session = requireSession(id)
-        try { await sync.submit(session, data.prompt, data.operationId) }
+        try { await sync.submit(session, data.prompt, data.operationId, images) }
         finally {
           if (sync.pending(id)) watchQueue(session)
           changed()

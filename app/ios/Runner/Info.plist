@@ -43,11 +43,11 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>用于扫描电脑端配对二维码，以及拍照上传附件。/ Scan the desktop pairing QR code and take photos for attachments.</string>
+	<string>Scan the pairing QR code on your computer and take photos for attachments.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>自建中转部署在局域网时，用于连接同一网络内的电脑。/ Connect to a self-hosted relay on your local network.</string>
+	<string>Connect to a self-hosted relay on your local network.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于从相册选择图片或文件作为附件发送。/ Pick photos from your library to send as attachments.</string>
+	<string>Select photos to send as attachments.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

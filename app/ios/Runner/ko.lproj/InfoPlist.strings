@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "PC의 페어링 QR 코드를 스캔하고 첨부할 사진을 촬영하는 데 사용합니다.";
+"NSLocalNetworkUsageDescription" = "로컬 네트워크에서 직접 운영하는 중계 서버에 연결합니다.";
+"NSPhotoLibraryUsageDescription" = "첨부 파일로 보낼 사진을 선택하는 데 사용합니다.";

@@ -4,11 +4,14 @@
 ///   sessionId 切换到真实会话。
 /// - 事件按 kind 分桶渲染，连续的 text.delta 合并为一个气泡。
 import 'dart:async';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../config/host_kind.dart';
 import '../l10n/app_l10n.dart';
 import '../protocol/envelope.dart';
 import '../state/app_state.dart';
@@ -132,14 +135,13 @@ class _SessionPageState extends State<SessionPage> {
   Future<void> _dismissWait() async {
     final sid = _activeSessionId;
     final client = widget.state.client;
-    final en = AppL10n.i.isEn;
+
     final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: Text(en ? 'Stop waiting?' : '停止等待？'),
-      content: Text(en ? 'This cannot cancel a queued message. Check Codex first. Sending again could run the same task twice.'
-          : '停止等待不会撤回电脑队列中的消息。请先在 Codex 核对，重复发送可能让任务执行两次。'),
+      title: Text(AppL10n.i.stopWaitingTitle),
+      content: Text(AppL10n.i.stopWaitingInfo),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppL10n.i.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(en ? 'I checked' : '已核对')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(AppL10n.i.checked)),
       ],
     ));
     if (!mounted || yes != true || sid == null || !identical(client, widget.state.client)) return;
@@ -211,9 +213,7 @@ class _SessionPageState extends State<SessionPage> {
       if (!mounted || _activeSessionId != sid) return;
       setState(() {
         _historyLoadedFor = null;
-        _historyError = AppL10n.i.isEn
-            ? 'History sync failed. Tap to retry.'
-            : '历史同步失败，点击重试';
+        _historyError = AppL10n.i.historyFailed;
       });
     }
   }
@@ -311,18 +311,14 @@ class _SessionPageState extends State<SessionPage> {
     final choice = canQueue ? 'queue' : await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(l.isEn ? 'Codex chat open elsewhere' : '其他应用正占用这条 Codex 会话'),
-        content: SingleChildScrollView(child: Text(state.hostCapabilities['session.sync'] == true ? (l.isEn
-            ? 'To keep this chat, enable writing and desktop handoff in the workstation and pair again. You can also wait for Codex to release it or create a branch.'
-            : '要在原会话中继续，可在工作站勾选「允许写入项目」和「允许交给电脑续聊」并重新配对。也可以等待电脑释放会话或创建分支。') : l.isEn
-            ? 'Close the chat in the other app, then retry. A branch copies the conversation and keeps your draft unsent.'
-            : '请在另一端关闭这条会话后重试。也可以创建独立分支，保留已有对话和未发送的草稿。')),
+        title: Text(AppL10n.i.codexBusy),
+        content: SingleChildScrollView(child: Text(state.hostCapabilities['session.sync'] == true ? (AppL10n.i.handoffHint) : AppL10n.i.branchHint)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.cancel)),
           if (state.hostCapabilities['session.fork'] == true)
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'fork'),
-              child: Text(l.isEn ? 'Create branch' : '创建分支'),
+              child: Text(AppL10n.i.createBranch),
             ),
           TextButton(onPressed: () => Navigator.pop(ctx, 'retry'), child: Text(l.retry)),
         ],
@@ -330,9 +326,10 @@ class _SessionPageState extends State<SessionPage> {
     );
     if (!mounted || _activeSessionId != sid || !identical(connection, state.client)) return false;
     if (choice == 'queue' && _inputCtrl.text.trim() == text) {
-      if (_queueText != text) {
+      final fingerprint = [text, ...state.pendingAttachments.map((a) => a.path)].join('\u0000');
+      if (_queueText != fingerprint) {
         _queueOp = newId();
-        _queueText = text;
+        _queueText = fingerprint;
       }
       final result = await state.desktopAction('session.queue', id: sid, text: text, operationId: _queueOp);
       if (!mounted || !identical(connection, state.client) || sid != _activeSessionId || result is! Map ||
@@ -365,7 +362,13 @@ class _SessionPageState extends State<SessionPage> {
 
   Future<void> _send() async {
     final text = _inputCtrl.text.trim();
-    if (text.isEmpty || _sending || _desktopStatus != null) return;
+    final state = widget.state;
+    final imagesOnly = state.hostKind == HostKind.codex && state.pendingAttachments.isNotEmpty;
+    if ((text.isEmpty && !imagesOnly) || _sending || _desktopStatus != null) return;
+    if (state.pendingAttachments.any((a) => a.progress != null)) {
+      _toast(AppL10n.i.attachmentStillUploading);
+      return;
+    }
     setState(() => _sending = true);
     try {
       if (_activeSessionId == null && _selectedProject == null) {
@@ -376,6 +379,7 @@ class _SessionPageState extends State<SessionPage> {
       Map<String, dynamic> p;
       while (true) {
         final connection = widget.state.client;
+        final sent = List.of(state.pendingAttachments);
         final resp = await widget.state.sendPrompt(
           text,
           sessionId: sid,
@@ -385,6 +389,7 @@ class _SessionPageState extends State<SessionPage> {
         if (!mounted || _activeSessionId != sid || !identical(connection, widget.state.client)) return;
         p = resp.payloadMap;
         if (sid == null || p['errorCode'] != 'CODEX_THREAD_BUSY') break;
+        if (!listEquals(sent, state.pendingAttachments)) return;
         if (!await _offerHandoff(sid, text) || !mounted || _inputCtrl.text.trim() != text) return;
       }
       final ok = p['ok'] == true;
@@ -437,6 +442,8 @@ class _SessionPageState extends State<SessionPage> {
   /// "+" 菜单：附件来源选择。附件已满时仅允许查看/移除。
   Future<void> _openAttachMenu() async {
     final state = widget.state;
+    final uploads = !state.capabilityOff('fileUpload');
+    final links = uploads && state.hostKind != HostKind.codex;
     final full = state.attachmentsFull;
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -461,14 +468,16 @@ class _SessionPageState extends State<SessionPage> {
                 ],
               ),
             ),
-            ListTile(
+            if (!uploads)
+              ListTile(dense: true, subtitle: Text(AppL10n.i.noImageUpload)),
+            if (uploads) ListTile(
               enabled: !full,
               dense: true,
               leading: const Icon(Icons.photo_camera_outlined),
               title: Text(AppL10n.i.cameraOption),
               onTap: () => Navigator.pop(ctx, 'camera'),
             ),
-            ListTile(
+            if (uploads) ListTile(
               enabled: !full,
               dense: true,
               leading: const Icon(Icons.photo_outlined),
@@ -486,7 +495,7 @@ class _SessionPageState extends State<SessionPage> {
               ),
               onTap: () => Navigator.pop(ctx, 'project'),
             ),
-            ListTile(
+            if (links) ListTile(
               enabled: !full,
               dense: true,
               leading: const Icon(Icons.link),
@@ -502,7 +511,7 @@ class _SessionPageState extends State<SessionPage> {
         ),
       ),
     );
-    if (action == null) return;
+    if (!mounted || action == null) return;
     switch (action) {
       case 'camera':
         await _pickImage(ImageSource.camera);
@@ -517,21 +526,46 @@ class _SessionPageState extends State<SessionPage> {
 
   /// 拍照 / 相册：压缩（2048px、质量 70）→ 大小校验 → 分块上传
   Future<void> _pickImage(ImageSource source) async {
+    final token = widget.state.deviceToken;
+    final relay = widget.state.relayUrl;
     try {
       final picked = await ImagePicker().pickImage(
         source: source,
         maxWidth: 2048,
+        maxHeight: 2048,
         imageQuality: 70,
       );
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
+      if (!mounted || picked == null) return;
+      var bytes = await picked.readAsBytes();
+      var name = picked.name;
+      var mime = picked.mimeType;
+      // iOS can return HEIC even when a quality setting was requested.
+      if (widget.state.hostKind == HostKind.codex && bytes.length >= 12 &&
+          String.fromCharCodes(bytes, 4, 8) == 'ftyp') {
+        final codec = await ui.instantiateImageCodec(bytes);
+        try {
+          final frame = await codec.getNextFrame();
+          try {
+            final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+            if (png == null) throw StateError(AppL10n.i.uploadFailedToastUnused);
+            bytes = png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
+            name = '$name.png';
+            mime = 'image/png';
+          } finally {
+            frame.image.dispose();
+          }
+        } finally {
+          codec.dispose();
+        }
+      }
+      if (!mounted || token != widget.state.deviceToken || relay != widget.state.relayUrl) return;
       await widget.state.uploadBytes(
         bytes,
-        name: picked.name,
-        mime: picked.mimeType,
+        name: name,
+        mime: mime,
       );
     } catch (e) {
-      _toast(AppL10n.i.uploadFailed(e));
+      if (mounted) _toast(AppL10n.i.uploadFailed(e));
     }
   }
 
@@ -724,9 +758,7 @@ class _SessionPageState extends State<SessionPage> {
       } catch (_) {
         if (mounted && sid == _activeSessionId)
           setState(() {
-            _historyError = AppL10n.i.isEn
-                ? 'History sync failed. Tap to retry.'
-                : '历史同步失败，点击重试';
+            _historyError = AppL10n.i.historyFailed;
           });
       } finally {
         if (mounted && sid == _activeSessionId)
@@ -1000,9 +1032,7 @@ class _SessionPageState extends State<SessionPage> {
                                                   : _loadOlderMessages,
                                               child: Text(
                                                 _historyError ??
-                                                    (AppL10n.i.isEn
-                                                        ? 'Load earlier messages'
-                                                        : '加载更早消息'),
+                                                    (AppL10n.i.loadEarlier),
                                               ),
                                             ),
                                     );
@@ -1029,7 +1059,7 @@ class _SessionPageState extends State<SessionPage> {
                             _scrollToBottom();
                           },
                           icon: const Icon(Icons.arrow_downward, size: 16),
-                          label: Text(AppL10n.i.isEn ? 'Latest' : '回到最新'),
+                          label: Text(AppL10n.i.latest),
                         ),
                       ),
                   ],
@@ -1052,12 +1082,12 @@ class _SessionPageState extends State<SessionPage> {
                         if (_desktopStatus != null)
                           Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                             child: Text(switch (_desktopStatus) {
-                              'waiting' => AppL10n.i.isEn ? 'Queued · uses desktop permissions' : '已排队，将使用电脑端 Codex 权限',
-                              'running' => AppL10n.i.isEn ? 'Running on desktop · approve or stop there' : '电脑执行中，请在电脑端审批或停止',
-                              _ => AppL10n.i.isEn ? 'Delivery unconfirmed. Check the desktop queue before resending.' : '尚未确认接收，请查看电脑端队列，避免重复发送',
+                              'waiting' => AppL10n.i.queuedInfo,
+                              'running' => AppL10n.i.desktopRunning,
+                              _ => AppL10n.i.deliveryUnknown,
                             }, style: Theme.of(context).textTheme.bodySmall)),
                         if (_desktopStatus == 'unknown')
-                          TextButton(onPressed: _dismissWait, child: Text(AppL10n.i.isEn ? 'Stop waiting' : '停止等待')),
+                          TextButton(onPressed: _dismissWait, child: Text(AppL10n.i.stopWaiting)),
                         for (final request in pendingInteractions)
                           InteractionCard(
                             key: ValueKey(request['id']),
@@ -1095,6 +1125,7 @@ class _SessionPageState extends State<SessionPage> {
                       ),
                       _AttachmentStrip(
                         state: state,
+                        sending: _sending,
                         onRemoved: (_) => setState(() {}),
                       ),
                       const SizedBox(height: 4),
@@ -1103,7 +1134,7 @@ class _SessionPageState extends State<SessionPage> {
                           IconButton(
                             icon: const Icon(Icons.add_circle_outline),
                             tooltip: AppL10n.i.addAttachment,
-                            onPressed: _openAttachMenu,
+                            onPressed: _sending ? null : _openAttachMenu,
                           ),
                           Expanded(
                             child: TextField(
@@ -1427,12 +1458,12 @@ class _ExecutionSteps extends StatelessWidget {
         color: failed ? Colors.orange : Colors.blueGrey,
       ),
       title: Text(
-        AppL10n.i.isEn ? 'Steps (${steps.length})' : '执行步骤（${steps.length}）',
+        AppL10n.i.steps(steps.length),
         style: const TextStyle(fontSize: 13),
       ),
       subtitle: failed
           ? Text(
-              AppL10n.i.isEn ? 'Some steps failed' : '部分步骤失败',
+              AppL10n.i.stepsFailed,
               style: const TextStyle(fontSize: 12, color: Colors.orange),
             )
           : null,
@@ -1937,8 +1968,9 @@ class _ModelPicker extends StatelessWidget {
 /// 待发送附件条：横向 chips（名字 + 进度条 / 就绪态），可单个移除。
 /// 无附件时不占位。
 class _AttachmentStrip extends StatelessWidget {
-  const _AttachmentStrip({required this.state, required this.onRemoved});
+  const _AttachmentStrip({required this.state, required this.onRemoved, required this.sending});
 
+  final bool sending;
   final AppState state;
   final ValueChanged<PendingAttachment> onRemoved;
 
@@ -1970,7 +2002,7 @@ class _AttachmentStrip extends StatelessWidget {
                       : a.name,
                   style: const TextStyle(fontSize: 12),
                 ),
-                onDeleted: a.progress == null
+                onDeleted: !sending && a.progress == null
                     ? () {
                         state.removeAttachment(a);
                         onRemoved(a);

@@ -6,7 +6,9 @@
 
 用手机远程操作电脑上的 **Codex、Antigravity CLI 和 DeepSeek Harness**。出门后也能选择项目、下发任务、查看回复。工具在电脑上运行，模型凭证留在电脑端。
 
-**v0.1.10** · [Windows x64 工作站](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.10/DSH-SOLO-Windows-x64.exe) · [Android 安装包](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.10/dsh-solo.apk) · [iOS 外部测试](https://testflight.apple.com/join/fjtvUWkU) · [更新说明](docs/releases/v0.1.10.md)
+**v0.1.11** · [Windows x64 工作站](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/DSH-SOLO-Windows-x64.exe) · [Android 安装包](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo.apk) · [iOS 外部测试](https://testflight.apple.com/join/fjtvUWkU) · [更新说明](docs/releases/v0.1.11.md)
+
+**0.1.11 新增** · 请同时更新 Android App 和工作站。在 Codex 会话中点 **＋** 拍照或选图，可单独发图，也可附上文字。每条最多 3 张，每张不超过 10 MiB，需使用支持图片输入的模型。在 **设置 → 语言** 可选择跟随系统、简体中文、英语、日语或韩语。
 
 ## 选择连接方式
 
@@ -45,7 +47,7 @@ dsh-solo-agent
 
 安装后点击 **立即启用**。如果左侧没有出现 **手机配对**，通过 **应用 → 退出** 完全退出桌面版，再重新打开；只关闭窗口可能隐藏到托盘。
 
-省略版本号时安装 npm `latest` 标签对应的正式版；需要与本次发布完全一致的版本时，请使用 [0.1.10 插件归档](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.10/dsh-solo-agent-0.1.10.tgz)。如果提示找不到插件，请先将安装源切换到 **官方 npm 源**，国内镜像可能尚未同步。已安装的插件需要按宿主提示更新，或卸载后重新安装；通常可保留用户主目录 `.dsh-solo` 中的配对数据。
+省略版本号时安装 npm `latest` 标签对应的正式版；需要与本次发布完全一致的版本时，请使用 [0.1.11 插件归档](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo-agent-0.1.11.tgz)。如果提示找不到插件，请先将安装源切换到 **官方 npm 源**，国内镜像可能尚未同步。已安装的插件需要按宿主提示更新，或卸载后重新安装；通常可保留用户主目录 `.dsh-solo` 中的配对数据。
 
 <details>
 <summary>查看插件安装图解（点击展开）</summary>
@@ -173,7 +175,7 @@ dsh-solo-agent
 
 **APK 为什么有 70 多 MB？** 正式包内置 arm64 / arm32 / x86_64 三种架构的 native 库，安装时只释放本机架构；测试预览包仅 arm64 约 26MB。
 
-**升级后要重新配对吗？** 0.1.9 → 0.1.10 通常不用（配对数据保留），被撤销的手机除外；0.1.4 → 0.1.5+ 必须三端配套升级并重新扫码（E2EE 不兼容旧客户端）。
+**升级后要重新配对吗？** 0.1.10 → 0.1.11 通常不用（配对数据保留），被撤销的手机除外；0.1.4 → 0.1.5+ 必须三端配套升级并重新扫码（E2EE 不兼容旧客户端）。
 
 ## 当前安全与隐私
 

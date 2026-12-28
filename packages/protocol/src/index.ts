@@ -120,6 +120,8 @@ export interface HostCapabilities {
   models?: boolean
   projects?: boolean
   fileUpload?: boolean
+  /** Supports native image input when handing off to the desktop. */
+  imageQueue?: boolean
   [key: string]: boolean | string | undefined
 }
 
@@ -188,7 +190,7 @@ export interface PromptAttachment {
   kind: 'upload' | 'file' | 'url'
   /** 展示名（含扩展名） */
   name: string
-  /** kind=upload/file 时必填：电脑上的绝对路径 */
+  /** Desktop path for Harness, opaque upload handle for Codex. */
   path?: string
   /** kind=url 时必填 */
   url?: string
@@ -211,6 +213,8 @@ export interface SessionPromptData {
   prompt: string
   /** 附件列表（agent 解析后以文本引用形式注入 prompt） */
   attachments?: PromptAttachment[]
+  /** This client keeps attachments on a CODEX_THREAD_BUSY handoff. */
+  supportsImageQueue?: boolean
 }
 
 /** file.offer：宣告一次上传（手机 → agent），校验通过后开始逐块发送 */

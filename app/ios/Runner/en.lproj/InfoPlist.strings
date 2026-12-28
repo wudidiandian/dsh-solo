@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Scan the pairing QR code on your computer and take photos for attachments.";
+"NSLocalNetworkUsageDescription" = "Connect to a self-hosted relay on your local network.";
+"NSPhotoLibraryUsageDescription" = "Select photos to send as attachments.";

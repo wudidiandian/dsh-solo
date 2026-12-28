@@ -6,7 +6,9 @@
 
 휴대폰에서 컴퓨터의 **Codex, Antigravity CLI, DeepSeek Harness**를 사용하세요. 프로젝트를 고르고 작업을 보내면 컴퓨터가 실행하고 휴대폰에서 답변을 확인할 수 있습니다.
 
-**v0.1.10** · [Windows x64 워크스테이션](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.10/DSH-SOLO-Windows-x64.exe) · [Android APK](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.10/dsh-solo.apk) · [iOS TestFlight](https://testflight.apple.com/join/fjtvUWkU) · [릴리스 노트](docs/releases/v0.1.10.md)
+**v0.1.11** · [Windows x64 워크스테이션](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/DSH-SOLO-Windows-x64.exe) · [Android APK](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo.apk) · [iOS TestFlight](https://testflight.apple.com/join/fjtvUWkU) · [릴리스 노트](docs/releases/v0.1.11.md)
+
+**0.1.11의 새로운 기능** · Android 앱과 워크스테이션을 함께 업데이트하세요. 이미지 입력을 지원하는 모델을 선택하고 Codex 대화에서 **＋** 를 눌러 사진을 찍거나 이미지를 선택하세요. 한 번에 최대 3장(각 10 MiB 이하)을 보낼 수 있으며 텍스트는 선택 사항입니다. **설정 → 언어** 에서 시스템 설정을 따르거나 한국어, 중국어 간체, 영어, 일본어를 선택할 수 있습니다.
 
 ## 연결 방식 선택
 
@@ -30,7 +32,7 @@
 ## Antigravity와 DeepSeek
 
 - Antigravity는 `agy`를 설치하고 로그인한 다음 쓰기 권한을 허용합니다. CLI 기록은 워크스테이션의 **打开 CLI 会话**에서 확인할 수 있습니다.
-- DeepSeek Harness에서 **플러그인 → 플러그인 추가**를 열고 `dsh-solo-agent`를 입력합니다. 설치 후 앱을 완전히 종료했다가 다시 열고 휴대폰 페어링 화면에서 코드를 스캔합니다. [오프라인 플러그인](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.10/dsh-solo-agent-0.1.10.tgz)은 압축을 풀고 `package.json`이 들어 있는 폴더를 선택합니다.
+- DeepSeek Harness에서 **플러그인 → 플러그인 추가**를 열고 `dsh-solo-agent`를 입력합니다. 설치 후 앱을 완전히 종료했다가 다시 열고 휴대폰 페어링 화면에서 코드를 스캔합니다. [오프라인 플러그인](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo-agent-0.1.11.tgz)은 압축을 풀고 `package.json`이 들어 있는 폴더를 선택합니다.
 - 독립 모드에서는 플러그인을 끄고 Harness를 재시작한 뒤 워크스테이션에서 DeepSeek Harness 탭을 엽니다. 프로젝트를 추가하고 쓰기 권한을 확인합니다. 플러그인이 실행 중이면 별도 QR 코드를 만들 수 없습니다.
 
 <img src="docs/screenshots/install-plugin-1.png" alt="DeepSeek Harness에서 플러그인 추가" width="800">

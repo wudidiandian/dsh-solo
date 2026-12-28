@@ -4,6 +4,7 @@
 /// （见 home_page），而非冷启动盲弹系统框；被永久拒绝后可跳转系统设置。
 /// 依赖进程存活（WebSocket 仍在收事件）；进程被系统杀死后的真正离线推送
 /// 需要 FCM / 厂商通道，属后续工作。Web 平台不支持，全部静默跳过。
+import '../l10n/app_l10n.dart';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -135,7 +136,7 @@ class NotificationService {
       final android = AndroidNotificationDetails(
         'dsh_solo_events',
         'DSH-SOLO',
-        channelDescription: '任务完成与审批提醒 / Task and approval alerts',
+        channelDescription: AppL10n.i.channelDescription,
         importance: high ? Importance.max : Importance.high,
         priority: high ? Priority.max : Priority.high,
       );

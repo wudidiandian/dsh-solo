@@ -6,7 +6,7 @@ import AppKit
 struct Workstations: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     var body: some Scene {
-        WindowGroup("DSH-SOLO · 工作站 · 0.1.10") {
+        WindowGroup("DSH-SOLO · 工作站 · 0.1.11") {
             Dashboard().frame(minWidth: 830, minHeight: 530)
         }.commands { CommandGroup(replacing: .newItem) {} }
     }

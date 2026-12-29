@@ -255,8 +255,9 @@ void main() {
       () => first.isDesktopConnected,
       timeout: const Duration(seconds: 15),
     );
-    expect(first.sessions.single.title, 'E2EE_CONTENT_SENTINEL');
+    // Encrypted ready confirms the connection before the first snapshot arrives.
     await waitFor(() => first.hostKind?.id == 'codex');
+    expect(first.sessions.single.title, 'E2EE_CONTENT_SENTINEL');
     expect((await first.listProjects()).single.title, 'E2EE_PROJECT_SENTINEL');
     final prompt = await first.sendPrompt(
       'E2EE_PROMPT_SENTINEL',

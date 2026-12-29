@@ -89,6 +89,7 @@ export interface AgentCoreOptions {
     urls: string[]
     consume(): void
   }
+  queueBusy?: (sessionId: string, prompt: string, operationId: string, images?: string[]) => Promise<void>
   /** Called after a token reset so the relay client reconnects with the new token */
   rotateDeviceToken?: (newToken: string) => void | Promise<void>
   /** 已配对设备注册表（device.register / list / revoke） */
@@ -353,7 +354,7 @@ export class AgentCore {
 
   /**
    * 逐字流帧下发（2026-10-28）：宿主 agent/assistant-stream 的 text-delta /
-   * reasoning-delta 按 100ms 合并转发。瞬时帧——仅在已连接时发送（断线期间的 delta
+   * reasoning-delta 合并转发。瞬时帧——仅在已连接时发送（断线期间的 delta
    * 无意义，durable 的 assistant/message 会在回合结束时补全），不入离线队列。
    */
   sendStreamDelta(sessionId: string, kind: 'text-delta' | 'reasoning-delta' | 'end', text?: string): void {
@@ -368,13 +369,13 @@ export class AgentCore {
     this.streamPending.set(sessionId, pending)
     if (kind === 'text-delta') pending.text += text
     else pending.reasoning += text
-    // Coalesce token-sized host events before encrypting: about 10 frames/s per
+    // Coalesce token-sized host events before encrypting: at most ~16 frames/s per
     // active stream instead of hundreds. Bound accumulated plaintext as well.
     if (pending.text.length + pending.reasoning.length >= 32_768) this.flushStream(sessionId)
     if (!this.streamTimer) this.streamTimer = setTimeout(() => {
       this.streamTimer = null
       for (const sid of this.streamPending.keys()) this.flushStream(sid)
-    }, 100)
+    }, 64)
   }
 
   private forwardEvent(sessionId: string, event: SessionEvent): void {
@@ -550,9 +551,22 @@ export class AgentCore {
           const data = payload.data as SessionPromptData
           if (data.sessionId && data.projectId) throw new Error('Select a project when creating a new session; existing sessions cannot be moved')
           const images = data.attachments != null ? this.opts.resolveImages?.(env.peerId, data.attachments) : undefined
-          let session = data.sessionId
-            ? await this.opts.services.getSession(data.sessionId)
-            : null
+          let session: AgentSessionLike | null = null
+          if (data.sessionId) {
+            try {
+              session = await this.opts.services.getSession(data.sessionId)
+            } catch (err: any) {
+              // Only a confirmed writer conflict BEFORE submitting can be handed off.
+              // Never resubmit on a timeout, lost acknowledgement or turn failure.
+              if (err.code !== 'CODEX_THREAD_BUSY' || !this.opts.queueBusy ||
+                  !data.handoffId || (data.attachments?.length && (!images || !data.supportsImageQueue))) throw err
+              if (!isActive()) return
+              await this.opts.queueBusy(data.sessionId, data.prompt, data.handoffId, images?.urls)
+              images?.consume()
+              respond(true, { sessionId: data.sessionId, queued: true })
+              break
+            }
+          }
           if (!isActive()) return
           if (!session) {
             session = await this.opts.services.createSession({ cwd: data.cwd, model: data.modelId, projectId: data.projectId })

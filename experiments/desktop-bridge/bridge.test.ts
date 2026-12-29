@@ -15,11 +15,48 @@ import { SecureInitiator } from '../../packages/agent/src/e2ee.js'
 import { makeEnvelope } from '../../packages/protocol/src/index.js'
 import { allowed, startPhone, stationDir } from './phone.js'
 import { ImageUploads } from './images.js'
-import { latestStatus } from './history.js'
+import { codexHistory, latestStatus } from './history.js'
 import { CodexSync } from './codex-sync.js'
 import { hash } from './projects.js'
 import { createHost } from './host.js'
+import { codexModels } from './models.js'
 import { denyRequest, initialize, launch, resolveExecutable, type Rpc } from './rpc.js'
+
+test('Codex history reuses a completed prefix and invalidates edited or missing anchors', async () => {
+  const root = project('codex', '.')
+  const turns = Array.from({ length: 60 }, (_, i) => ({
+    id: String(i), status: 'completed', items: [{ type: 'agentMessage', text: String(i) }],
+  }))
+  const calls: string[] = []
+  const rpc: Rpc = {
+    onEvent() {}, notify() {},
+    async request(method, args: any) {
+      if (method === 'thread/read') return { thread: { id: 't', cwd: root.cwd, historyMode: 'paginated' } }
+      assert.equal(method, 'thread/turns/list')
+      calls.push(args.sortDirection)
+      if (args.sortDirection === 'desc') return { data: turns.slice(-args.limit).reverse() }
+      const offset = Number(args.cursor ?? 0)
+      const next = offset + args.limit
+      return { data: turns.slice(offset, next), nextCursor: next < turns.length ? String(next) : null }
+    },
+  }
+  const read = (prefix?: Parameters<typeof codexHistory>[3]) => codexHistory(rpc, 't', root, prefix)
+  const first = await read()
+  assert.deepEqual(calls.splice(0), ['asc', 'asc', 'asc'])
+  turns.push({ id: 'new', status: 'inProgress', items: [{ type: 'agentMessage', text: 'partial' }] })
+  const partial = await read(first.prefix)
+  assert.equal(partial.busy, true)
+  assert.deepEqual(calls.splice(0), ['desc'])
+  turns[60].status = 'completed'
+  turns[60].items[0].text = 'finished'
+  const complete = await read(partial.prefix)
+  assert.deepEqual(calls.splice(0), ['desc'])
+  assert.deepEqual(complete.events, (await read()).events)
+  turns[60].items[0].text = 'edited'
+  assert.deepEqual((await read(complete.prefix)).events, (await read()).events)
+  turns.pop()
+  assert.deepEqual((await read(complete.prefix)).events, first.events)
+})
 
 test('Antigravity desktop registry: local folders only, deduped, opt in, no raw project metadata', async t => {
   const profile = mkdtempSync(join(tmpdir(), 'bridge-projects-'))
@@ -461,7 +498,7 @@ test('queue authorization has its own pairing; phone origins survive changes of 
   host.close()
 })
 
-test('queue rejects missing authority, stale sessions and active turns, survives a lost response', async t => {
+for (const transport of ['app-server', 'legacy CLI']) test('queue checks authority and survives lost response via ' + transport, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'bridge-queue-'))
   const root = project('codex', '.', 'only', 'p')
   const row = {id:'test',root,title:'test'}
@@ -472,6 +509,11 @@ test('queue rejects missing authority, stale sessions and active turns, survives
     onEvent() {}, notify() {},
     async enqueue() { sends++; throw Error('response lost') },
     async request(method) {
+      if (method === 'thread/queue/add') {
+        if (transport === 'legacy CLI') throw Object.assign(Error('old client'), { code: -32601 })
+        sends++
+        throw Error('response lost')
+      }
       if (method === 'thread/list') return {data:[thread]}
       if (method === 'thread/read') return {thread}
       if (method === 'thread/turns/list') return {data:[{id:'turn',status:busy?'inProgress':'completed'}]}
@@ -504,6 +546,66 @@ test('queue rejects missing authority, stale sessions and active turns, survives
   assert.equal(sends,1)
 })
 
+test('custom Codex: list candidates without replacing the provider default or leaking its settings', async t => {
+  const starts: any[] = []
+  const rpc: Rpc = {
+    onEvent() {}, notify() {}, async request(method, params: any) {
+      if (method === 'config/read') return { config: { model_provider: 'private-provider', model: 'company/default' } }
+      if (method === 'model/list') {
+        assert.equal(params.includeHidden, false)
+        return params.cursor ? { data: [{ id: 'second' }, { id: 'first' }] } : {
+          data: [{ model: 'first', isDefault: true }, { model: 'hidden', hidden: true },
+            { id: 'https://private.example' }, { id: 'invalid id' }], nextCursor: 'page2',
+        }
+      }
+      if (method === 'thread/start') {
+        starts.push(params)
+        return { thread: { id: String(starts.length) }, model: params.model ?? 'company/default',
+          sandbox: { type: 'readOnly', networkAccess: false }, approvalPolicy: 'never' }
+      }
+      if (method === 'turn/start') return { turn: { id: 'turn' } }
+      throw Error(method)
+    },
+  }
+  const host = createHost('codex', process.cwd(), rpc, () => {}, () => {})
+  t.after(() => host.close())
+  const [{ id: projectId }] = await host.listProjects!() as any[]
+  const choices = await host.listModels()
+  assert.deepEqual(choices.map((m: any) => m.id), ['first', 'second', 'company/default'])
+  assert.ok(!JSON.stringify(choices).includes('private-provider'))
+  await assert.rejects(host.createSession({ projectId, model: 'hidden' }))
+  await assert.rejects(host.createSession({ projectId, model: 'forged' }))
+  assert.equal((await host.createSession({ projectId })).model, 'company/default')
+  assert.equal(starts[0].model, undefined)
+  const chosen = await host.createSession({ projectId, model: 'second' })
+  assert.equal(starts[1].model, 'second')
+  assert.equal(starts[1].modelProvider, undefined)
+  const events: any[] = []
+  host.onSessionEvent((_, e) => events.push(e))
+  await chosen.submitPrompt('test')
+  rpc.onEvent('turn/completed', { threadId: chosen.id, turn: { id: 'turn', status: 'failed',
+    error: { message: 'model_not_found: private-provider' } } })
+  const failure = events.at(-1).data.reason.error.message
+  assert.match(failure, /second/)
+  assert.doesNotMatch(failure, /private-provider/)
+  assert.equal(starts.length, 2)
+})
+
+test('custom Codex: keep the configured model when discovery fails, never select a fallback implicitly', async () => {
+  for (const response of [null, { data: [] }, { data: [{ id: 'candidate' }] }]) {
+    const catalog = await codexModels({
+      onEvent() {}, notify() {}, async request(method) {
+        if (method === 'config/read') return { config: { model_provider: 'custom', model: 'local' } }
+        if (!response) throw Error('offline')
+        return response
+      },
+    }, '.')
+    assert.deepEqual(catalog.ids, response?.data.length ? ['candidate', 'local'] : ['local'])
+    assert.equal(catalog.preferred, undefined)
+    assert.equal(catalog.retry, !response?.data.length)
+  }
+})
+
 // Opt in explicitly. An isolated CLI profile targets a loopback-only fixture.
 if (process.env.DSH_TEST_CODEX === '1') test('real Codex stdio + local Responses fixture', async t => {
   const base = join(process.cwd(), '.generated', 'bridge-check')
@@ -515,6 +617,7 @@ if (process.env.DSH_TEST_CODEX === '1') test('real Codex stdio + local Responses
   const hold = new Promise<void>(resolve => { finishTurn = resolve })
   const image = 'data:image/png;base64,' + readFileSync('app/assets/hosts/codex.png').toString('base64')
   const imageRequests: number[] = []
+  const requestedModels: string[] = []
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const chunk of req) chunks.push(chunk)
@@ -524,6 +627,7 @@ if (process.env.DSH_TEST_CODEX === '1') test('real Codex stdio + local Responses
     }
     requests++
     const body = Buffer.concat(chunks).toString()
+    requestedModels.push(JSON.parse(body).model)
     if (body.includes('input_image') && body.includes('data:image/')) imageRequests.push(requests)
     if (requests === 6) await hold
     const item = { type: 'message', id: 'msg_local', role: 'assistant', content: [] }
@@ -568,6 +672,8 @@ if (process.env.DSH_TEST_CODEX === '1') test('real Codex stdio + local Responses
   assert.equal(roots.length, 1)
   assert.ok(roots[0].projectId)
   const host = createHost('codex', cwd, rpc, () => {}, (_, text) => chunks.push(text), { projects: roots, persistent: true })
+  const candidates = (await host.listModels() as any[]).map(m => m.id)
+  assert.ok(candidates.includes('gpt-5.4'))
   host.onSessionEvent((_, e) => events.push(e))
   const [{ id }] = await host.listProjects!() as any[]
   const s = await host.createSession({ projectId: id })
@@ -575,6 +681,7 @@ if (process.env.DSH_TEST_CODEX === '1') test('real Codex stdio + local Responses
   const end = await until(() => events.find(e => e.kind === 'turn/end'))
   assert.equal(end.data.reason.kind, 'completed')
   assert.equal(requests, 1)
+  assert.equal(requestedModels[0], 'gpt-5.4')
   assert.equal(chunks.join(''), 'local reply')
   assert.equal(events.find(e => e.kind === 'assistant/message').data.content[0].text, 'local reply')
   assert.equal((await rpc.request('thread/read', { threadId: s.id })).thread.projectId, roots[0].projectId)
@@ -687,6 +794,13 @@ if (process.env.DSH_TEST_CODEX === '1') test('real Codex stdio + local Responses
   assert.ok((await phone.desktopAction('session.archived', {}) as any[]).some(row => row.id === own.id))
   await phone.desktopAction('session.unarchive', submission)
   assert.ok((await phone.listSessions() as any[]).some(row => row.id === own.id && row.origin === 'phone'))
+  const alternate = candidates.find(id => id !== 'gpt-5.4')
+  if (alternate) {
+    const selected = await host.createSession({ projectId: id, model: alternate })
+    await selected.submitPrompt('Selected model')
+    await until(() => requestedModels.length === 9)
+    assert.equal(requestedModels[8], alternate)
+  }
 })
 
 

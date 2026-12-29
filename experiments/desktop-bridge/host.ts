@@ -1,5 +1,5 @@
 import { denyRequest } from './rpc.js'
-import { append, message, codexHistory, replay, verifyThread } from './history.js'
+import { append, message, codexHistory, replay, verifyThread, type HistoryPrefix } from './history.js'
 import { caption, codexInput } from './images.js'
 import { checkRoot, hash, key, pages, project, type Project } from './projects.js'
 import { appendFileSync, readFileSync, readdirSync } from 'node:fs'
@@ -13,6 +13,7 @@ import { codexModels, turnFailure } from './models.js'
 
 type Turn = { id?: string, text: string, failure?: string }
 type Session = {
+  prefix?: HistoryPrefix
   writer?: Writer, releasing?: Promise<void>, idleTimer?: NodeJS.Timeout, revision?: number,
   root: Project, events?: SessionEvent[], loading?: Promise<void>, replay?: ReturnType<typeof replay>,
   attached?: boolean, busy?: boolean, expired?: boolean, id: string, title: string, updatedAt: number, turn?: Turn, model?: string }
@@ -203,7 +204,8 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
       return
     }
     if (!s.events || (resume && !s.attached)) {
-      const { events, busy } = await codexHistory(rpc, s.id, s.root)
+      const { events, busy, prefix } = await codexHistory(rpc, s.id, s.root, s.prefix)
+      s.prefix = prefix
       s.events = events
       s.busy = busy
     }
@@ -235,8 +237,16 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
     if (resume && (s.busy || !s.attached)) throw Error('请等待电脑端任务结束后再续聊')
   }
   let catalog: ReturnType<typeof codexModels> | undefined
+  let retryCatalogAt = 0
   function models() {
-    return catalog ??= codexModels(rpc, cwd).catch(err => {
+    if (catalog && retryCatalogAt && Date.now() >= retryCatalogAt) {
+      catalog = undefined
+      retryCatalogAt = 0
+    }
+    return catalog ??= codexModels(rpc, cwd).then(result => {
+      if (result.retry) retryCatalogAt = Date.now() + 30_000
+      return result
+    }).catch(err => {
       catalog = undefined
       throw err
     })
@@ -369,23 +379,28 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
   function watchQueue(s: Session) {
     if (closed || watches.has(s.id)) return
     const started = Date.now()
-    const timer = setInterval(async () => {
+    const check = async () => {
       try { await observe(s) } catch { /* A read failure must not resend the task. */ }
       if (closed || sessions.get(s.id) !== s || (!sync?.pending(s.id) && !s.busy) ||
           Date.now() - started > (s.busy ? 1800000 : 65000)) {
-        clearInterval(timer)
         watches.delete(s.id)
         if (!closed) changed()
+        return
       }
-    }, 2500)
-    timer.unref()
-    watches.set(s.id, timer)
+      schedule()
+    }
+    function schedule() {
+      const timer = setTimeout(check, Date.now() - started < 15000 ? 650 : 2500)
+      timer.unref()
+      watches.set(s.id, timer)
+    }
+    schedule()
   }
   return {
     close() {
       closed = true
       sync?.stop()
-      for (const timer of watches.values()) clearInterval(timer)
+      for (const timer of watches.values()) clearTimeout(timer)
       watches.clear()
     },
     async desktopAction(action, data, images) {
@@ -439,7 +454,8 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
       return [...sessions.values()].filter(s => s.title).sort((a, b) => b.updatedAt - a.updatedAt)
         .map(s => ({ id: s.id, title: s.title, model: s.model, updatedAt: s.updatedAt,
           origin: origins.has(hash(s.id)) ? 'phone' : acp ? 'cli' : 'desktop',
-          desktop: sync?.status(s.id, !!s.busy), running: !!s.turn || !!s.busy, deletable: false }))
+          desktop: sync?.status(s.id, !!s.busy), desktopRevision: s.revision,
+          running: !!s.turn || !!s.busy, deletable: false }))
     },
     async readHistory(id) {
       const s = requireSession(id)
@@ -487,6 +503,7 @@ export function createHost(engine: Engine, cwd: string, rpc: Rpc, changed: () =>
             }
           }
           if (model && result.model && model !== result.model) throw Error('Codex 返回的模型与选择不一致，请重新选择。')
+          if (!model && typeof result.model === 'string') model = result.model
         }
         const session: Session = { id, root, title: '', model, updatedAt: Date.now(), events: [], attached: true }
         writer?.bind(session)

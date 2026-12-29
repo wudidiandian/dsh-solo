@@ -35,7 +35,7 @@ export function stationDir(engine: Engine, url: string, shared: Project[], write
 }
 
 export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
-  options: { engine?: Engine, projects?: Project[], write?: boolean, queue?: boolean, stateDir?: string, embedded?: boolean, beforeConnect?: () => Promise<void> } = {}) {
+  options: { engine?: Engine, projects?: Project[], write?: boolean, queue?: boolean, stateDir?: string, embedded?: boolean, beforeConnect?: () => Promise<void>, onStatus?: () => void } = {}) {
   const { engine = 'codex', stateDir, write, projects } = options
   const url = relayUrl && new URL(relayUrl)
   if (!url || url.username || url.password || url.hash ||
@@ -93,6 +93,7 @@ export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
       log('手机加密连接已建立')
     } else log('中转已连接，等待手机握手')
     relay.emit('connected')
+    options.onStatus?.()
   })
   client.on('disconnected', () => {
     uploads?.clear()
@@ -100,6 +101,7 @@ export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
     quiet = false
     approvals.cancel()
     log('电脑与中转断开，正在重连')
+    options.onStatus?.()
   })
   client.on('command', (env: Envelope) => {
     if (quiet) log('已恢复接收手机请求')
@@ -135,6 +137,14 @@ export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
   core = new AgentCore(relay, {
     services, stateDir, interactions: approvals,
     resolveImages: uploads ? (peer, refs) => uploads.resolve(owner(peer), refs) : undefined,
+    queueBusy: queue ? async (sessionId, prompt, operationId, images) => {
+      try {
+        await services.desktopAction('session.queue', { sessionId, prompt, operationId }, images)
+      } catch (err: any) {
+        if (err.code) throw Error('操作未完成，请检查电脑端会话状态')
+        throw err
+      }
+    } : undefined,
     deviceToken, relayUrl, devices,
     async rotateDeviceToken(token) {
       uploads?.clear()
@@ -152,7 +162,7 @@ export async function startPhone(rpc: Rpc, cwd: string, relayUrl: string,
       hostKind: engine,
       capabilities: { 'session.create': true, 'session.interrupt': true, 'session.history': true,
         'session.fork': engine === 'codex' && !!stateDir && !!rpc.openWriter,
-        'session.sync': sync, 'session.queue': queue, 'session.archive': sync && !!write,
+        'session.sync': sync, 'session.queue': queue, inlineQueue: queue, 'session.archive': sync && !!write,
         'session.delete': false, 'session.rename': engine === 'codex', 'session.setModel': false, projects: true,
         interactions: !!write, models: true, fileUpload: !!uploads, imageQueue: queue },
     }),

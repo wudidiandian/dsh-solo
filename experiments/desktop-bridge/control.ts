@@ -1,6 +1,6 @@
 // One child per desktop card. Only the parent window reads these pipes.
 // No HTTP control endpoint, QR files, login logs or command-line credentials.
-import { execFile, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -61,6 +61,12 @@ function safeFolder(path: string) {
   return real
 }
 
+function loggedIn(exe: string) {
+  return promisify(execFile)(exe, ['login', 'status'], {
+    windowsHide: true, cwd: homedir(), timeout: 8000,
+  }).then(() => true, () => false)
+}
+
 async function scan(ticket: number, exe: string) {
   let saved: { paths?: string[], domestic?: boolean } = {}
   try { saved = JSON.parse(readFileSync(settings, 'utf8')) } catch {}
@@ -73,24 +79,32 @@ async function scan(ticket: number, exe: string) {
       message:'Harness 已打开，未检测到手机端插件'})
     return
   }
-  let authorized = google || spawnSync(exe, ['login', 'status'], {
-    windowsHide: true, cwd: homedir(), stdio: 'ignore', timeout: 8000,
-  }).status === 0
+  const loginCheck = google || loggedIn(exe)
+  let authorized = true
   const probe = launch(engine, homedir(), () => {}, localEnv(exe))
   child = probe
   let list: Project[] = []
   let warning = ''
+  let initialized = false
   try {
     await initialize(engine, probe.rpc)
+    initialized = true
     list = await projects(engine, probe.rpc, [], true)
     if (google) await probe.rpc.request('session/list', {})
   } catch (e: any) {
-    if (google && e.code === -32000) authorized = false
+    if (!google) {
+      warning = !initialized
+        ? 'Codex 初始化失败，请检查运行权限和数据目录。'
+        : e.code === -32601 ? '当前 Codex 不支持列出项目，请升级或手动添加。'
+        : '读取 Codex 项目失败，请刷新或手动添加。'
+      warning += selected.size ? '仅显示上次共享的目录。' : ''
+    } else if (e.code === -32000) authorized = false
     else warning = '检测未完成，请刷新或手动添加项目'
   } finally {
     probe.stop()
     if (child === probe) child = undefined
   }
+  if (!google) authorized = await loginCheck
   if (ticket !== version) return
   const folders = new Map<string, string>()
   for (const p of list) {
@@ -98,8 +112,9 @@ async function scan(ticket: number, exe: string) {
   }
   for (const p of selected) folders.set(key(p), p)
   send({ type: 'list', folders: [...folders.values()], selected: [...selected], domestic: saved?.domestic === true,
+    ...(google ? {} : { initialized, projectScanOk: !warning, discoveredCount: list.length }),
     agentView: google && !process.env.DSH_AGY_PROFILE ? exe : null,
-    message: !authorized ? '已检测到客户端，请登录' : warning || '已登录  ·  ' + list.length + ' 个本地项目' })
+    message: warning || (!authorized ? '已检测到客户端，请登录' : '已登录  ·  ' + list.length + ' 个本地项目') })
 }
 
 function authorize(exe: string) {
@@ -196,22 +211,27 @@ async function run(msg: any, ticket: number) {
   }, localEnv(exe))
   child = current
   await initialize(engine, current.rpc)
-  if (!google && !deep) {
+  async function checkAccount() {
+    if (google || deep) return true
     const { config } = await current.rpc.request('config/read', { cwd: paths[0], includeLayers: false })
-    if (!config?.model_provider || config.model_provider === 'openai') {
-      error = 'Codex 尚未登录，请登录后再试'
-      if (spawnSync(exe, ['login', 'status'], { windowsHide: true, cwd: homedir(), stdio: 'ignore', timeout: 8000 }).status !== 0) throw Error()
-      error = '启动失败，请检查客户端登录、项目和节点'
-    }
+    if (config?.model_provider && config.model_provider !== 'openai') return true
+    return loggedIn(exe)
   }
-  const shared = await projects(engine, current.rpc, paths, false)
+  const [shared, authorized] = await Promise.all([projects(engine, current.rpc, paths, false), checkAccount()])
   if (version !== ticket) return
+  if (!authorized) {
+    error = 'Codex 尚未登录，请登录后再试'
+    throw Error()
+  }
   if (shared.some(p => !paths.includes(p.cwd))) throw Error('Project changed')
   if (deep) error = '请检查 Harness ACP 配置和网络'
   const queue = !google && !deep && write && msg.queue === true
   const stateDir = stationDir(engine, url, shared, write, queue)
   const next = await startPhone(current.rpc, paths[0], url, {
     engine, projects: shared, write, queue, stateDir, embedded: true,
+    onStatus: () => {
+      if (version === ticket) void update().catch(() => report('生成配对码失败'))
+    },
     beforeConnect: deep ? async () => {
       if (ticket !== version) throw Error(offline)
       error = uncertain

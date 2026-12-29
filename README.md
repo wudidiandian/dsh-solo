@@ -6,9 +6,9 @@
 
 Control **Codex, Antigravity CLI and DeepSeek Harness** on your computer from your phone. Pick a project, start a task and read the reply on the go. The computer runs the tools and keeps the model credentials.
 
-**v0.1.11** · [Windows x64 workstation](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/DSH-SOLO-Windows-x64.exe) · [Android APK](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo.apk) · [iOS TestFlight](https://testflight.apple.com/join/fjtvUWkU) · [Release notes](docs/releases/v0.1.11.md)
+**v0.1.12** · [Windows x64 workstation](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.12/DSH-SOLO-Windows-x64.exe) · [Android APK](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.12/dsh-solo.apk) · [iOS TestFlight](https://testflight.apple.com/join/fjtvUWkU) · [Release notes](docs/releases/v0.1.12.md)
 
-**New in 0.1.11** · Update the Android app and workstation together. In a Codex chat, tap **+** to take a photo or pick an image. Send up to three images (10 MiB each), with or without text, using a model that accepts images. Under **Settings → Language**, follow the system or choose English, Simplified Chinese, Japanese or Korean.
+**New in 0.1.12** · Update the Windows workstation and Android app together. Codex now lists models for custom providers and distinguishes a failed project scan from saved selections. Reconnecting and continuing a desktop chat take fewer round trips.
 
 <a href="docs/videos/guide-0.1.11-en.mp4"><img src="docs/screenshots/v0.1.11/en-guide.png" alt="Watch the 54-second guide" width="900"></a>
 
@@ -80,7 +80,7 @@ dsh-solo-agent
 
 Select **Enable now**. If **Phone pairing** does not appear in the sidebar, fully quit the desktop app through its application menu and reopen it; closing the window may only hide it to the tray.
 
-Without a version suffix, installation uses npm's `latest` stable tag. For the exact 0.1.11 build, use the [plugin archive](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo-agent-0.1.11.tgz). If the package cannot be found, switch to the **official npm registry** while mirrors catch up. Existing installations need an update or reinstall as prompted by the host; pairing data in your home directory's `.dsh-solo` can normally be retained.
+Without a version suffix, installation uses npm's `latest` stable tag. For the exact 0.1.12 build, use the [plugin archive](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.12/dsh-solo-agent-0.1.12.tgz). If the package cannot be found, switch to the **official npm registry** while mirrors catch up. Existing installations need an update or reinstall as prompted by the host; pairing data in your home directory's `.dsh-solo` can normally be retained.
 
 <details>
 <summary>DeepSeek Harness plugin setup and sample Phone pairing panel</summary>
@@ -173,7 +173,7 @@ Discovery in the third-party `dsh-market` requires separate catalog inclusion; n
 
 **Why is the APK 70+ MB?** The release package bundles native libraries for arm64 / arm32 / x86_64; installation extracts only your device's architecture. arm64-only preview builds are about 26 MB.
 
-**Do I need to re-pair after upgrading?** 0.1.10 → 0.1.11 usually not (pairing data is retained), except revoked phones; 0.1.4 → 0.1.5+ requires updating all three components and re-scanning (E2EE is incompatible with old clients).
+**Do I need to re-pair after upgrading?** 0.1.11 → 0.1.12 usually not (pairing data is retained), except revoked phones; 0.1.4 → 0.1.5+ requires updating all three components and re-scanning (E2EE is incompatible with old clients).
 
 ## Current security and privacy
 

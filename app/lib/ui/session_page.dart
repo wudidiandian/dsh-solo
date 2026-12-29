@@ -36,6 +36,9 @@ class _SessionPageState extends State<SessionPage> {
   String? _activeSessionId;
   ProjectEntry? _selectedProject;
   bool _sending = false;
+  String? _pendingMessage;
+  int _pendingAfter = 0;
+  int _sendGeneration = 0;
   final TextEditingController _inputCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
   bool _followLatest = true;
@@ -102,13 +105,30 @@ class _SessionPageState extends State<SessionPage> {
   Timer? _syncTimer;
   bool _syncing = false;
   int? _desktopRevision;
+  List<SessionEntry>? _lastSnapshot;
   String? _desktopStatus;
   String? _queueOp;
   String? _queueText;
 
   // Only watch the visible conversation. Unchanged turns cost a small status
   // response and never rebuild the conversation or disturb the scroll anchor.
-  Future<void> _syncDesktop() async {
+  void _onSnapshot() {
+    final state = widget.state;
+    if (identical(_lastSnapshot, state.sessions)) return;
+    _lastSnapshot = state.sessions;
+    final sid = _activeSessionId;
+    if (sid == null || _sending || _syncing || _desktopStatus == null) return;
+    for (final entry in state.sessions) {
+      if (entry.id != sid) continue;
+      final revision = entry.desktopRevision;
+      if (revision != null && revision > (_desktopRevision ?? 0)) {
+        unawaited(_syncDesktop(entry));
+      }
+      return;
+    }
+  }
+
+  Future<void> _syncDesktop([SessionEntry? pushed]) async {
     final sid = _activeSessionId;
     final state = widget.state;
     if (sid == null || _syncing || _sending || _loadingOlder || !mounted ||
@@ -118,18 +138,32 @@ class _SessionPageState extends State<SessionPage> {
     }
     _syncing = true;
     try {
-      final data = await state.desktopAction('session.sync', id: sid);
+      final generation = _sendGeneration;
+      final data = pushed == null
+          ? await state.desktopAction('session.sync', id: sid)
+          : {'desktop': pushed.desktop, 'revision': pushed.desktopRevision};
+      if (generation != _sendGeneration) return;
       if (!mounted || sid != _activeSessionId || data is! Map || _sending) return;
       final status = data['desktop'] as String?;
-      if (status != _desktopStatus) setState(() => _desktopStatus = status);
       final revision = data['revision'] as int?;
       if (revision != null && revision != _desktopRevision && !_loadingOlder && _readingHistory == null) {
         await _fetchHistoryPage(sid);
-        if (mounted && sid == _activeSessionId) _desktopRevision = revision;
+        if (mounted && sid == _activeSessionId && generation == _sendGeneration) _desktopRevision = revision;
+      }
+      if (mounted && sid == _activeSessionId && generation == _sendGeneration) {
+        _setDesktopStatus(status);
       }
     } catch (_) {
       // A failed read is retried independently. Never retry a prompt here.
     } finally { _syncing = false; }
+  }
+
+  void _setDesktopStatus(String? status) {
+    if (status == _desktopStatus) return;
+    setState(() {
+      _desktopStatus = status;
+      if (status == null) _pendingMessage = null;
+    });
   }
 
   Future<void> _dismissWait() async {
@@ -147,7 +181,7 @@ class _SessionPageState extends State<SessionPage> {
     if (!mounted || yes != true || sid == null || !identical(client, widget.state.client)) return;
     try {
       await widget.state.desktopAction('session.dismiss_wait', id: sid);
-      if (mounted) setState(() => _desktopStatus = _queueText = _queueOp = null);
+      if (mounted && sid == _activeSessionId) _setDesktopStatus(null);
     } catch (e) { if (mounted) _toast(e.toString()); }
   }
 
@@ -156,6 +190,7 @@ class _SessionPageState extends State<SessionPage> {
     super.initState();
     _inputCtrl.text = widget.draft;
     _activeSessionId = widget.sessionId;
+    widget.state.addListener(_onSnapshot);
     _loadHistory();
     _syncTimer = Timer.periodic(const Duration(seconds: 2), (_) => _syncDesktop());
   }
@@ -163,7 +198,16 @@ class _SessionPageState extends State<SessionPage> {
   @override
   void didUpdateWidget(SessionPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.sessionId != oldWidget.sessionId) {
+    if (widget.state != oldWidget.state) {
+      oldWidget.state.removeListener(_onSnapshot);
+      widget.state.addListener(_onSnapshot);
+    }
+    if (widget.sessionId != oldWidget.sessionId || widget.state != oldWidget.state) {
+      _lastSnapshot = null;
+      _sendGeneration++;
+      _pendingMessage = null;
+      _sending = false;
+      _inputCtrl.text = widget.draft;
       _desktopRevision = null;
       _desktopStatus = _queueOp = _queueText = null;
       _activeSessionId = widget.sessionId;
@@ -188,6 +232,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   void dispose() {
+    widget.state.removeListener(_onSnapshot);
     _syncTimer?.cancel();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
@@ -325,7 +370,7 @@ class _SessionPageState extends State<SessionPage> {
       ),
     );
     if (!mounted || _activeSessionId != sid || !identical(connection, state.client)) return false;
-    if (choice == 'queue' && _inputCtrl.text.trim() == text) {
+    if (choice == 'queue') {
       final fingerprint = [text, ...state.pendingAttachments.map((a) => a.path)].join('\u0000');
       if (_queueText != fingerprint) {
         _queueOp = newId();
@@ -337,7 +382,6 @@ class _SessionPageState extends State<SessionPage> {
         return false;
       }
       _queueOp = _queueText = null;
-      if (_inputCtrl.text.trim() == text) _inputCtrl.clear();
       setState(() {
         _desktopStatus = 'waiting';
         _desktopRevision = null;
@@ -351,7 +395,7 @@ class _SessionPageState extends State<SessionPage> {
     if (choice == 'fork') {
       final next = await state.forkSession(sid);
       if (mounted && _activeSessionId == sid) {
-        final draft = _inputCtrl.text;
+        final draft = text;
         Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
           builder: (_) => SessionPage(state: state, sessionId: next, draft: draft),
         ));
@@ -364,18 +408,32 @@ class _SessionPageState extends State<SessionPage> {
     final text = _inputCtrl.text.trim();
     final state = widget.state;
     final imagesOnly = state.hostKind == HostKind.codex && state.pendingAttachments.isNotEmpty;
-    if ((text.isEmpty && !imagesOnly) || _sending || _desktopStatus != null) return;
+    if ((text.isEmpty && !imagesOnly) || _sending || _desktopStatus != null ||
+        (_activeSessionId != null && state.isBusy(_activeSessionId!))) return;
     if (state.pendingAttachments.any((a) => a.progress != null)) {
       _toast(AppL10n.i.attachmentStillUploading);
       return;
     }
+    final generation = ++_sendGeneration;
+    final initialClient = state.client;
+    final draft = _inputCtrl.text;
+    var accepted = false;
     setState(() => _sending = true);
     try {
       if (_activeSessionId == null && _selectedProject == null) {
         if (!await _pickProject()) return;
       }
-      if (!mounted) return;
+      if (!mounted || generation != _sendGeneration || !identical(initialClient, state.client)) return;
       final sid = _activeSessionId;
+      final photos = state.hostKind == HostKind.codex ? state.pendingAttachments.length : 0;
+      setState(() {
+        _pendingAfter = state.lastSeq[sid] ?? 0;
+        _pendingMessage = [if (photos > 0) '📷' * photos, if (text.isNotEmpty) text].join(' ');
+        _inputCtrl.clear();
+        _followLatest = true;
+        _readingHistory = null;
+      });
+      _scrollToBottom();
       Map<String, dynamic> p;
       while (true) {
         final connection = widget.state.client;
@@ -386,19 +444,27 @@ class _SessionPageState extends State<SessionPage> {
           projectId: sid == null ? _selectedProject?.id : null,
           useGlobalModel: sid == null,
         );
-        if (!mounted || _activeSessionId != sid || !identical(connection, widget.state.client)) return;
+        if (!mounted || generation != _sendGeneration || _activeSessionId != sid || !identical(connection, widget.state.client)) return;
         p = resp.payloadMap;
         if (sid == null || p['errorCode'] != 'CODEX_THREAD_BUSY') break;
         if (!listEquals(sent, state.pendingAttachments)) return;
-        if (!await _offerHandoff(sid, text) || !mounted || _inputCtrl.text.trim() != text) return;
+        if (!await _offerHandoff(sid, text) || !mounted || generation != _sendGeneration) {
+          accepted = _desktopStatus == 'waiting';
+          return;
+        }
       }
       final ok = p['ok'] == true;
       if (!ok) {
         _toast(AppL10n.i.sendFailed(p['error'] ?? AppL10n.i.unknownError));
         return;
       }
-      if (_inputCtrl.text.trim() == text) _inputCtrl.clear();
       final result = p['result'];
+      accepted = true;
+      if (sid != null && result is Map && result['queued'] == true && result['sessionId'] == sid) {
+        _desktopRevision = null;
+        _setDesktopStatus('waiting');
+        return;
+      }
       final newSid = result is Map ? result['sessionId']?.toString() : null;
       if (newSid != null && newSid.isNotEmpty && newSid != _activeSessionId) {
         setState(() => _activeSessionId = newSid);
@@ -412,10 +478,20 @@ class _SessionPageState extends State<SessionPage> {
         _restoreOlderAnchor = null;
       });
       _scrollToBottom();
+    } on TimeoutException {
+      if (mounted && generation == _sendGeneration) _toast(AppL10n.i.promptUnconfirmed);
     } catch (e) {
-      if (mounted) _toast(AppL10n.i.sendError(e));
+      if (mounted && generation == _sendGeneration) _toast(AppL10n.i.sendError(e));
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted && generation == _sendGeneration) {
+        setState(() {
+          _sending = false;
+          if (!accepted && _inputCtrl.text.isEmpty && identical(initialClient, state.client)) {
+            _inputCtrl.value = TextEditingValue(text: draft, selection: TextSelection.collapsed(offset: draft.length));
+          }
+          if (!accepted || _desktopStatus == null) _pendingMessage = null;
+        });
+      }
     }
   }
 
@@ -866,14 +942,26 @@ class _SessionPageState extends State<SessionPage> {
         final visibleRunning = _readingHistory == null
             ? running
             : _readingRunning;
+        final pending = _pendingMessage;
+        final showPending = pending != null && pending.isNotEmpty && _readingHistory == null &&
+            !events.reversed.takeWhile((e) => (e.seqId ?? 0) > _pendingAfter).any((e) =>
+                e.payloadMap['kind'] == 'user/message' &&
+                _messageText(e.payloadMap['data']) == pending);
         final bubbles = [
           ...history.skip(
             (history.length - _visibleBubbleCount).clamp(0, history.length),
           ),
+          if (showPending) _UserBubble(text: pending),
+          if (showPending && _sending)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(AppL10n.i.sendingPrompt, style: Theme.of(context).textTheme.bodySmall),
+            ),
           if (visibleStream.isNotEmpty)
             _StreamingBubble(text: visibleStream, running: visibleRunning),
           if (visibleStream.isEmpty &&
               visibleRunning &&
+              _desktopStatus == null &&
               pendingInteractions.isEmpty &&
               approvalsThis.isEmpty)
             const _ThinkingLine(),
@@ -1139,6 +1227,7 @@ class _SessionPageState extends State<SessionPage> {
                           Expanded(
                             child: TextField(
                               controller: _inputCtrl,
+                              readOnly: _sending,
                               minLines: 1,
                               maxLines: 4,
                               textInputAction: TextInputAction.send,

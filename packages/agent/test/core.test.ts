@@ -232,6 +232,34 @@ describe('AgentCore', () => {
     expect(payload.result.sessionId).toBe('sess_new_1')
   })
 
+  it.each(['CODEX_THREAD_BUSY', 'ETIMEDOUT'])('inline handoff only before submit on confirmed conflict (%s)', async code => {
+    const relay = new MockRelay()
+    const { services } = makeServices()
+    const queueBusy = vi.fn(async () => {})
+    const consume = vi.fn()
+    const core = new AgentCore(relay, {
+      services: { ...services, getSession: async () => { throw Object.assign(Error(code), { code }) } },
+      resolveImages: () => ({ urls: ['image'], consume }),
+      queueBusy,
+    })
+    core.start()
+    try {
+      relay.emit('command', makeEnvelope('cmd.dispatch', {
+        action: 'session.prompt',
+        data: { sessionId: 'existing', prompt: 'question', handoffId: 'operation-1',
+          attachments: [{ kind: 'upload', name: 'photo.jpg', path: 'opaque' }], supportsImageQueue: true },
+      }, { reqId: 'handoff' }))
+      await vi.waitFor(() => expect(relay.ofType('rpc.response')).toHaveLength(1))
+      const queued = code === 'CODEX_THREAD_BUSY'
+      expect(queueBusy).toHaveBeenCalledTimes(queued ? 1 : 0)
+      expect(consume).toHaveBeenCalledTimes(queued ? 1 : 0)
+      expect(relay.lastCommandResponse()!.payload).toMatchObject(queued
+        ? { ok: true, result: { queued: true, sessionId: 'existing' } }
+        : { ok: false })
+      if (queued) expect(queueBusy).toHaveBeenCalledWith('existing', 'question', 'operation-1', ['image'])
+    } finally { core.stop() }
+  })
+
   it('session.prompt：未知 sessionId 返回 rpc 错误', async () => {
     const relay = new MockRelay()
     const { services } = makeServices()

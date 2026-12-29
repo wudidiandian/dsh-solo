@@ -13,6 +13,14 @@
 
 开发者请使用 x64 Node.js 20+、.NET Framework 4.x、项目依赖及本地双节点配置。准备好与 Node 版本一致的官方 LICENSE，放在 node.exe 同一目录，或将环境变量 `NODE_DISTRIBUTION_LICENSE` 指向该文件。构建命令为  `node experiments/desktop-bridge/build-desktop.mjs --install` 安装到当前用户的 `%LOCALAPPDATA%\Programs\DSH-SOLO\Desktop`。不带参数则输出到 `.generated/desktop-bridge/DSH-SOLO`，再运行 `node --test experiments/desktop-bridge/desktop.test.mjs` 可做本地双工作站测试。输出目录包含本机节点配置，不要提交或分发。Windows 发布只需 EXE，内嵌 Node.js 和运行资源，首次启动时解包至用户目录。无需单独启动命令行。图标来自 [Lobe Icons](https://github.com/lobehub/lobe-icons)，许可证随图标附带。
 
+### Windows 启动排查
+
+若工作站能打开，Codex 却只显示上次共享的目录，请先检查项目扫描是否成功。在低完整性目录里运行时，Codex 可能无法打开本地项目数据库。可在普通用户环境中按上述构建要求运行 `node experiments/desktop-bridge/build-desktop.mjs --install-preview`，单独安装至 `%LOCALAPPDATA%\Programs\DSH-SOLO\Desktop-Preview`。在该目录运行 `.\DSH-SOLO.exe --check`，确认 `scanOk=True`，并区分本次发现的项目数 `discovered` 和已勾选数 `selected`。新发现的项目默认不勾选。
+
+在构建环境中运行 `node experiments/desktop-bridge/build-desktop.mjs --folder`，可生成本地诊断版 `.generated/DSH-SOLO-Desktop`。请保留整个目录，双击其中的 `DSH-SOLO.exe`。程序会校验同级 `runtime` 子目录内的文件，无需先解压到 AppData。诊断版也包含本地节点配置，请勿提交。
+
+在目录可写时，`startup.log` 记录启动时间、进程号、阶段和异常类型与错误码。双击后检查是否有新的 `start`，`self-check` 仅代表运行了自检。`resources-verified` 表示运行文件通过校验，`window-ready` 表示窗口已经渲染，`already-running` 表示其他实例尚未退出。如果没有新增记录，先查看 Windows 是否有待处理的文件提示，并核对目录是否可写。
+
 ## DeepSeek Harness
 
 打开 Harness，在工作站切换到 DeepSeek Harness。继续用原插件时，直接扫描插件的二维码。要独立接入，请先在 Harness 中停用「DSH-SOLO 手机端」并重启 Harness。刷新工作站、添加可信项目、确认写入权限并启动，然后在手机添加一个新工作站。该模式使用安装包自带的 ACP 命令，无需安装插件。停止工作站后可重新启用原插件，原有配对不受影响。
@@ -31,8 +39,9 @@ iOS 和 Android 共用 Flutter 会话和工作站代码。准备好 Flutter、Xc
 
 - **Codex，手机转电脑**。等手机上的任务结束，桥接会自动释放当前会话的写入权限。电脑若仍显示「已在另一个应用中打开」，点「重试」。无需删除会话或断开工作站。
 - **Codex，电脑转手机**。选好共享项目，勾选「允许写入项目」和「允许交给电脑续聊」，在电脑确认权限，然后启动并用「添加工作站」扫描该模式专属二维码。等电脑任务结束后在手机发送文字。电脑仍持有会话时，已获授权的手机直接用 [Codex 官方队列](https://learn.chatgpt.com/docs/cli/reference) 提交一次，保留原会话 ID。未开启交接时可选「创建分支」，这会复制上下文到独立会话，草稿需手动发送。
-- **权限与审批**。只对可信设备开启。交给电脑的任务沿用原会话的权限，可能超出所选目录。请在电脑审批或停止，断开共享不会撤回已经排队的任务。文字通过本地 CLI 参数传给 Codex，有权查看进程命令行的本机用户可能看见文字。请勿粘贴密钥。未开启交接时，原有手机直连任务的权限和审批方式保持不变。
-- **同步**。前台会话每两秒检查电脑保存的最新回合，变更后补取消息。独立读取器在电脑生成过程中可能返回中断，工作站用对应回合的本地生命周期记录复核。读取失败时沿用客户端返回值。等待中的消息不会自动重发。若一分钟后仍无法确认接收，请在电脑核对队列和会话后再决定是否停止等待。停止等待仅解除手机待确认状态。
+- **权限与审批**。只对可信设备开启。交给电脑的任务沿用原会话的权限，可能超出所选目录。请在电脑审批或停止，断开共享不会撤回已经排队的任务。工作站优先通过本机 App Server 提交。旧版 Codex 明确拒绝队列接口或参数时，纯文字消息会改用 CLI 参数，本机有权查看进程命令行的用户可能看见文字。请勿粘贴密钥。未开启交接时，原有手机直连任务的权限和审批方式保持不变。
+- **发送与交接**。手机显示「发送中」时正在等工作站确认。新版工作站确认原会话被占用且已获交接授权时，可在同一次请求内排队。「已排队」表示 Codex 收到了请求，电脑开始执行后才显示运行状态。超时或断线不会自动重发，重试前请先核对原会话。
+- **同步**。排队后的前 15 秒，工作站约每 650 毫秒检查最新回合，随后降低频率。变更时推送版本号，手机按需补取历史，并保留每两秒一次的前台检查。独立读取器在电脑生成过程中可能返回中断，工作站用对应回合的本地生命周期记录复核。读取失败时沿用客户端返回值。若一分钟后仍无法确认接收，请在电脑核对队列和会话后再决定是否停止等待。停止等待仅解除手机待确认状态。
 - **管理会话**。在会话菜单选择「仅在此手机隐藏」，从「已隐藏」恢复。开启写入后可将共享项目中手机创建的会话归档到 Codex，在「已归档」中恢复。归档可能同时影响子代理会话。更改共享项目或节点后，同一配置档案下的手机创建标记会保留。
 - **Antigravity**。在工作站点「打开 CLI 会话」，通过 [Agent View](https://antigravity.google/docs/cli/agent-view/) 查看手机使用的 CLI 会话。手机只列出共享目录下的会话。[Google ACP 会话说明](https://antigravity.google/docs/ide/extensions/acp/#sessions) 中列出了限制，桌面 App 和 IDE 的会话无法通过这个接口列出或续聊。
 
@@ -54,6 +63,8 @@ $env:DSH_BRIDGE_RELAY = (Get-Content -Raw -Encoding utf8 config/distribution.loc
 也可以将 `DSH_BRIDGE_RELAY` 设为自建中转的完整 WSS 地址。只在本机回环测试时允许 `ws://127.0.0.1`。请先选没有敏感资料的目录，已配对的手机可以读取这些目录下匹配的历史对话。
 
 ## Codex
+
+使用 CC Switch 等工具配置自定义提供方时，手机新建会话可选本机 Codex 公布的可见模型，以及当前配置的模型。选择「跟随电脑端默认」会沿用本机配置，不会自动切到目录中的推荐模型。工作站只向本机 Codex 查询，不直接访问供应商的模型接口。列表是候选项，实际可用范围由服务商和账号决定。切换提供方后请停止并重新启动 Codex 共享，刷新手机会话列表后再新建会话。
 
 先登录电脑上的 Codex。Windows 优先找桌面版的原生程序，再检查 PATH 和 npm，也可用 `CODEX_BIN` 指定绝对路径。先看哪些目录和桌面项目匹配，再选择共享范围。
 

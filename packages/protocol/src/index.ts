@@ -215,6 +215,8 @@ export interface SessionPromptData {
   attachments?: PromptAttachment[]
   /** This client keeps attachments on a CODEX_THREAD_BUSY handoff. */
   supportsImageQueue?: boolean
+  /** Opt into a single busy-thread handoff on a workstation advertising inlineQueue. */
+  handoffId?: string
 }
 
 /** file.offer：宣告一次上传（手机 → agent），校验通过后开始逐块发送 */

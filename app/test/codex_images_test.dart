@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -14,6 +15,7 @@ class _Phone extends RelayClient {
   _Phone() : super(url: 'ws://127.0.0.1', deviceToken: 'test');
   bool busy = false;
   bool rejectQueue = false;
+  Completer<Envelope>? pending;
   final prompts = <Map<String, Object?>>[];
   final queue = <Map<String, Object?>>[];
   final bytes = <int>[];
@@ -43,6 +45,7 @@ class _Phone extends RelayClient {
         });
       case 'session.prompt':
         prompts.add(data);
+        if (pending != null) return pending!.future;
         if (busy) {
           return result({'ok': false, 'errorCode': 'CODEX_THREAD_BUSY'});
         }
@@ -85,6 +88,42 @@ void main() {
         'session.queue': true,
       };
   });
+
+  for (final queued in [false, true]) {
+    testWidgets('slow prompt shows one pending bubble, queued=$queued', (
+      tester,
+    ) async {
+      phone.pending = Completer<Envelope>();
+      state.hostCapabilities['inlineQueue'] = true;
+      await tester.pumpWidget(
+        MaterialApp(home: SessionPage(state: state, sessionId: 'thread')),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField).first;
+      await tester.enterText(field, 'hello');
+      await tester.tap(find.byIcon(Icons.send));
+      await tester.pump();
+      expect(find.text('hello'), findsOneWidget);
+      expect(find.text(AppL10n.i.sendingPrompt), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      expect(phone.prompts.single['handoffId'], isNotEmpty);
+      phone.pending!.complete(
+        makeEnvelope(MsgType.rpcResponse, {
+          'ok': queued,
+          if (queued) 'result': {'sessionId': 'thread', 'queued': true},
+          if (!queued) 'error': 'rejected',
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(phone.queue, isEmpty);
+      expect(find.text(AppL10n.i.sendingPrompt), findsNothing);
+      expect(find.text('hello'), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, queued ? '' : 'hello');
+      if (queued) expect(find.textContaining('已排队'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   test(
     'upload bytes stay intact and handles survive rejection but not success',

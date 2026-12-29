@@ -216,7 +216,7 @@ class RelayClient {
   }
 
   /// 断线重连后请求补发某个会话的差量事件
-  void requestSync(String sessionId, int lastSeqId) {
+  void requestSync(String sessionId, int lastSeqId, {bool contiguous = false}) {
     if (allowUnencryptedForTests && _secure == null) {
       send(
         makeEnvelope(MsgType.syncRequest, {
@@ -232,6 +232,7 @@ class RelayClient {
         while (isOpen) {
           final response = await rpc('session.history', {
             'sessionId': sessionId,
+            if (contiguous) 'sinceSeqId': lastSeqId,
             'limit': 200,
             if (before != null) 'beforeSeqId': before,
           }, sessionId: sessionId);

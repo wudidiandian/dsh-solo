@@ -1,7 +1,10 @@
 {
   "name": "dsh-solo",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "private": true,
+  "devDependencies": {
+    "pngjs": "5.0.0"
+  },
   "description": "DSH-SOLO: DeepSeek Harness 跨端协同系统（电脑端插件 + VPS 中转 + 移动端 App）",
   "workspaces": [
     "packages/protocol",

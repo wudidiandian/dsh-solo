@@ -125,7 +125,7 @@ export class CodexSync {
   }
   async submit(row: Row, text: string, op: string, images?: string[]) {
     const { id } = row
-    if (!this.queue || !this.writable || !this.rpc.enqueue || !/^[a-zA-Z0-9_-]{8,96}$/.test(op) ||
+    if (!this.queue || !this.writable || !this.rpc.enqueue || typeof op !== 'string' || !/^[a-zA-Z0-9_-]{8,96}$/.test(op) ||
         (!text.trim() && !images?.length) || text.length > 12000 || text.includes('\0')) throw Error('无法交给电脑，请检查授权和文字长度')
     const last = this.receipt(id)
     const imageHash = images?.length ? hash(images) : undefined
@@ -145,20 +145,23 @@ export class CodexSync {
       const receipt = { op, text: hash(text.replace(/\r\n/g, '\n').trim()), images: imageHash,
         previous: turns.map(t => t.id), time: Date.now(), pending: true }
       this.save(id, receipt)
-      if (images?.length) {
-        // The CLI queue flag only takes text. Keep the images off the command line.
-        const result = await this.rpc.request('thread/queue/add', {
+      // Reuse the running app-server. A separate CLI process is needed only
+      // for older text-only clients that explicitly reject this request.
+      let result
+      try {
+        result = await this.rpc.request('thread/queue/add', {
           threadId: id, clientUserMessageId: op, input: codexInput(text, images),
-        }).catch(err => {
-          // A definite protocol rejection is different from losing an acknowledgement.
-          if (err.code === -32601 || err.code === -32602) {
-            this.save(id, { ...receipt, pending: false })
-            throw Error('此版本 Codex 不支持图片排队，请在电脑关闭该会话后重试或升级 Codex。')
-          }
-          throw err
         })
-        if (!result?.queuedSubmission) throw Error('Codex 未确认图片消息入队')
-      } else await this.rpc.enqueue(id, text, current.root.cwd)
+      } catch (err: any) {
+        if (err.code !== -32601 && err.code !== -32602) throw err
+        if (!images?.length) {
+          await this.rpc.enqueue(id, text, current.root.cwd)
+          return
+        }
+        this.save(id, { ...receipt, pending: false })
+        throw Error('此版本 Codex 不支持图片排队，请在电脑关闭该会话后重试或升级 Codex。')
+      }
+      if (!result?.queuedSubmission) throw Error('Codex 未确认消息入队，请先查看电脑端队列')
     } finally { this.mutating.delete(id) }
   }
   poll(row: Row, update: (busy: boolean) => boolean) {

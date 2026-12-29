@@ -20,25 +20,67 @@ class Desktop {
     static string Digest(Stream stream) {
         using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
     }
-    // Single-file distribution. Never load scripts from the download directory.
+    [Conditional("FOLDER_RUNTIME")]
+    static void StartupStage(string stage) {
+        try {
+            var file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "startup.log");
+            File.AppendAllText(file, DateTimeOffset.Now.ToString("O") + " " +
+                Process.GetCurrentProcess().Id + " " + stage + Environment.NewLine, Utf8);
+        } catch (IOException) {} catch (UnauthorizedAccessException) {}
+    }
+    // The file list and SHA-256 digests always come from the compiled assembly.
     static void PrepareResources() {
         var asm = Assembly.GetExecutingAssembly();
         string manifest;
         using (var reader = new StreamReader(asm.GetManifestResourceStream("resources.txt"))) manifest = reader.ReadToEnd();
-        using (var stream = new MemoryStream(Utf8.GetBytes(manifest))) {
-            Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "DSH-SOLO", "Runtime", Digest(stream).Substring(0, 24));
+#if FOLDER_RUNTIME
+        Root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime");
+        foreach (var entry in manifest.Split('\n')) {
+            var parts = entry.Split(' ');
+            using (var file = File.OpenRead(Path.Combine(Root, parts[1]))) {
+                if (Digest(file) != parts[0])
+                    throw new InvalidDataException("运行文件校验失败，请重新解压完整软件包。 " + parts[1]);
+            }
         }
-        Directory.CreateDirectory(Root);
+#else
+        string version;
+        using (var stream = new MemoryStream(Utf8.GetBytes(manifest))) {
+            version = Digest(stream).Substring(0, 24);
+        }
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var bases = new List<string>();
+#if LOCAL_RUNTIME
+        // Private developer build only. Never resolve scripts relative to a download.
+        bases.Add(LocalRuntime.BasePath);
+#endif
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!String.IsNullOrEmpty(local)) bases.Add(Path.Combine(local, "DSH-SOLO"));
+        if (!String.IsNullOrEmpty(profile)) bases.Add(Path.Combine(profile, ".dsh-solo"));
+        var failures = new List<string>();
+        foreach (string folder in bases) {
+            string path = Path.Combine(folder, "Runtime", version);
+            try {
+                ExtractResources(asm, manifest, path);
+                Root = path;
+                return;
+            } catch (UnauthorizedAccessException) {
+                failures.Add(path);
+            }
+        }
+        throw new UnauthorizedAccessException("无法写入工作站运行目录。请在文件资源管理器中直接双击程序，或检查以下目录的写入权限。\n" + String.Join("\n", failures));
+#endif
+    }
+    static void ExtractResources(Assembly asm, string manifest, string path) {
+        Directory.CreateDirectory(path);
         foreach (var entry in manifest.Split('\n')) {
             var parts = entry.Split(' ');
             var name = parts[1];
             bool packed = name == "node.exe.gz";
-            string target = Path.Combine(Root, packed ? "node.exe" : name);
+            string target = Path.Combine(path, packed ? "node.exe" : name);
             if (File.Exists(target)) {
                 using (var file = File.OpenRead(target)) if (Digest(file) == parts[0]) continue;
             }
-            var temp = Path.Combine(Root, Path.GetRandomFileName());
+            var temp = Path.Combine(path, Path.GetRandomFileName());
             try {
                 using (var resource = asm.GetManifestResourceStream(name))
                 using (var content = packed ? (Stream)new GZipStream(resource, CompressionMode.Decompress) : resource)
@@ -68,6 +110,8 @@ class Desktop {
     string agentView;
     readonly System.Windows.Threading.DispatcherTimer monitor = new System.Windows.Threading.DispatcherTimer();
     bool busy, active, closed, ready, updatingSelection;
+    bool scanFailed, initFailed;
+    int discovered;
 
     static FrameworkElement Load(string name) {
         return (FrameworkElement)XamlReader.Parse(File.ReadAllText(Path.Combine(Root, name + ".xaml"), Utf8));
@@ -83,7 +127,7 @@ class Desktop {
         ready = mode != "dead";
         Get<Button>("Login").IsEnabled = Get<Button>("Refresh").IsEnabled = ready && !busy;
         Get<StackPanel>("Options").IsEnabled = ready && !busy;
-        start.IsEnabled = ready;
+        start.IsEnabled = ready && (busy || !initFailed);
         start.Content = active ? "停止共享" : busy ? "取消" : "启动并生成二维码";
         start.Background = new SolidColorBrush(active ? Color.FromRgb(177,57,57) : Color.FromRgb(53,89,204));
         Show("Auth", mode == "login");
@@ -163,7 +207,7 @@ class Desktop {
         return running;
     }
     void Begin(bool batch) {
-        if (!ready || busy) return;
+        if (!ready || busy || initFailed) return;
         string[] paths = Selected();
         if (paths.Length == 0) {
             if (!batch) status.Text = "请先选择一个或多个项目";
@@ -188,6 +232,10 @@ class Desktop {
             queue = !deep && !google && write.IsChecked == true && Get<CheckBox>("Queue").IsChecked == true });
     }
     void Scan() {
+        if (!google && !deep) {
+            scanFailed = true;
+            discovered = 0;
+        }
         Mode("wait", "正在检测本机客户端…");
         CheckWindow();
         Send(new { action = "scan", harness });
@@ -204,6 +252,9 @@ class Desktop {
             string kind = (string)data["type"];
             switch (kind) {
                 case "list":
+                    initFailed = data.ContainsKey("initialized") && !(bool)data["initialized"];
+                    scanFailed = data.ContainsKey("projectScanOk") && !(bool)data["projectScanOk"];
+                    discovered = data.ContainsKey("discoveredCount") ? Convert.ToInt32(data["discoveredCount"]) : 0;
                     agentView = data.ContainsKey("agentView") ? data["agentView"] as string : null;
                     Show("AgentView", google && agentView != null);
                     folders.Children.Clear();
@@ -212,6 +263,7 @@ class Desktop {
                     Count();
                     node.SelectedIndex = (bool)data["domestic"] ? 1 : 0;
                     Mode("idle", (string)data["message"]);
+                    status.Foreground = scanFailed ? Brushes.Firebrick : Brushes.DarkSlateBlue;
                     break;
                 case "idle": case "running": case "login":
                     Mode(kind, (string)data["message"]);
@@ -357,14 +409,17 @@ class Desktop {
     [STAThread] public static int Main(string[] args) {
         bool first;
         bool check = args.Length > 0 && args[0] == "--check";
+        StartupStage(check ? "self-check" : "start");
         using (var mutex = new Mutex(true, @"Local\DSH-SOLO-Desktop" + (check ? "-check" : ""), out first)) {
             if (!first) {
+                StartupStage("already-running");
                 if (args.Length == 0) MessageBox.Show("工作站窗口已打开，请从任务栏切换。");
                 return 1;
             }
             var cards = new List<Desktop>();
             try {
                 PrepareResources();
+                StartupStage("resources-verified");
                 var window = (Window)Load("Desktop");
                 window.Icon = new BitmapImage(new Uri(Path.Combine(Root, "Workstation.png")));
                 window.MaxHeight = SystemParameters.WorkArea.Height;
@@ -386,11 +441,16 @@ class Desktop {
                     System.Windows.Threading.Dispatcher.PushFrame(frame);
                     timer.Stop();
                     foreach (var c in cards) Console.WriteLine(c.engine + " loggedIn=" + c.status.Text.StartsWith("已登录") + " projects=" + c.folders.Children.Count + " window=" + c.CheckWindow() + " agentView=" + (c.agentView != null));
-                    return cards.All(c => c.ready && !c.busy) ? 0 : 2;
+                    var codex = cards[0];
+                    Console.WriteLine("codex scanOk=" + !codex.scanFailed + " discovered=" + codex.discovered + " selected=" + codex.Selected().Length);
+                    return cards.All(c => c.ready && !c.busy && !c.scanFailed) ? 0 : 2;
                 }
+                window.ContentRendered += delegate { StartupStage("window-ready"); };
                 window.ShowDialog();
+                StartupStage("window-closed");
                 return 0;
             } catch (Exception e) {
+                StartupStage("failed " + e.GetType().Name + " " + e.HResult.ToString("X8"));
                 if (args.Length == 0) MessageBox.Show(e.Message, "DSH-SOLO");
                 else Console.WriteLine(e.ToString());
                 return 3;

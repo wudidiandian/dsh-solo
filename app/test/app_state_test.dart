@@ -13,8 +13,40 @@ Envelope event(String sid, int seq, Map<String, dynamic> payload) =>
       'seqId': seq,
     });
 
+class _SyncSpy extends RelayClient {
+  _SyncSpy() : super(url: 'ws://127.0.0.1', deviceToken: 'test');
+  final requests = <String, bool>{};
+
+  @override
+  void requestSync(String sessionId, int lastSeqId, {bool contiguous = false}) {
+    requests[sessionId] = contiguous;
+  }
+}
+
 void main() {
   group('AppState', () {
+    test('only contiguous completed host history can skip replay', () {
+      final client = _SyncSpy();
+      final state = AppState()..client = client;
+      for (final id in ['complete', 'hole', 'partial', 'running']) {
+        for (var i = 0; i < 3; i++) {
+          if (id == 'partial' && i == 0 || id == 'hole' && i == 1) continue;
+          state.applyEnvelope(event(id, i + 1, {
+            'historyEpoch': 'host-v1',
+            'seq': i,
+            'kind': i == 2 && id != 'running' ? 'turn/end' : 'turn/start',
+          }));
+        }
+      }
+      state.onReconnected();
+      expect(client.requests, {
+        'complete': true,
+        'hole': false,
+        'partial': false,
+        'running': false,
+      });
+      state.dispose();
+    });
     test('快照解析：models / sessions 防御性处理', () {
       final state = AppState();
       state.applyEnvelope(
@@ -84,6 +116,8 @@ void main() {
     test('sync.catchup 补发事件并入，gap 标记进入 gapSessions', () {
       final state = AppState();
       state.applyEnvelope(event('s1', 1, {'kind': 'text.delta', 'text': 'a'}));
+      var updates = 0;
+      state.addListener(() => updates++);
 
       state.applyEnvelope(
         makeEnvelope(MsgType.syncCatchup, {
@@ -99,6 +133,7 @@ void main() {
       );
 
       expect(state.gapSessions.contains('s1'), isTrue);
+      expect(updates, 1);
       expect(state.lastSeq['s1'], 3);
       expect(state.eventsOf('s1').map((e) => e.seqId).toList(), [1, 2, 3]);
     });

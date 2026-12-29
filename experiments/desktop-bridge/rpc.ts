@@ -152,6 +152,9 @@ export function launch(engine: Engine, cwd: string, onExit: (why: Error) => void
         const sessionId = acp && method === 'session/prompt' ? (params as { sessionId: string }).sessionId : undefined
         const timer = setTimeout(() => {
           const error = Object.assign(Error(method + ' timed out'), { code: 'ETIMEDOUT' })
+          // A catalog lookup owns no session. Ignore late responses by id
+          // without disconnecting working custom-provider sessions.
+          if (!acp && method === 'model/list') return pending.get(id)?.(error)
           if (!acp) return stop(error)
           // Each ACP session has its own worker. A slow worker or list query
           // must not tear down the bridge, other sessions, or the relay.

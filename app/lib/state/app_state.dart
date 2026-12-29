@@ -29,6 +29,7 @@ class SessionEntry {
   final bool deletable;
   final String? origin;
   final String? desktop;
+  final int? desktopRevision;
 
   const SessionEntry({
     required this.id,
@@ -38,6 +39,7 @@ class SessionEntry {
     this.deletable = false,
     this.origin,
     this.desktop,
+    this.desktopRevision,
   });
 
   factory SessionEntry.from(Object? j) {
@@ -52,6 +54,7 @@ class SessionEntry {
         deletable: m['deletable'] == true,
         origin: m['origin']?.toString(),
         desktop: m['desktop']?.toString(),
+        desktopRevision: (m['desktopRevision'] as num?)?.toInt(),
       );
     }
     return SessionEntry(id: j.toString());
@@ -576,7 +579,14 @@ class AppState extends ChangeNotifier {
         if (p['gap'] == true) gapSessions.add(sid);
         for (final raw in (p['events'] as List? ?? [])) {
           if (raw is Map) {
-            applyEnvelope(Envelope.fromJson(Map<String, dynamic>.from(raw)));
+            final event = Envelope.fromJson(Map<String, dynamic>.from(raw));
+            if (event.type == MsgType.sessionEvent) {
+              // A catch-up page should trigger one UI refresh, not up to 200.
+              _applySessionEvent(event);
+              _maybeNotify(event);
+            } else {
+              applyEnvelope(event);
+            }
           }
         }
         break;
@@ -712,7 +722,16 @@ class AppState extends ChangeNotifier {
     };
     newClient.onHandshakeOk = () {
       if (!identical(client, newClient)) return;
-      unawaited(_checkDesktop(newClient));
+      // Encrypted ready is sent by the paired workstation, after mutual key
+      // confirmation. A plaintext relay hello still requires the token probe.
+      if (newClient.isEndToEndEncrypted) {
+        agentOnline = true;
+        desktopError = null;
+        onReconnected();
+        notifyListeners();
+      } else {
+        unawaited(_checkDesktop(newClient));
+      }
       unawaited(_registerDevice(newClient));
       _desktopTimer?.cancel();
       _desktopTimer = Timer.periodic(const Duration(seconds: 10), (_) {
@@ -739,7 +758,16 @@ class AppState extends ChangeNotifier {
   /// 每次握手成功后，对所有已知会话按 lastSeqId 请求差量补发
   void onReconnected() {
     for (final e in lastSeq.entries) {
-      if (e.value > 0) client?.requestSync(e.key, e.value);
+      if (e.value <= 0) continue;
+      final events = eventsOf(e.key);
+      // A max sequence ID alone may conceal holes or a partial cached page.
+      final complete = events.isNotEmpty &&
+          events.first.payloadMap['historyEpoch'] == 'host-v1' &&
+          events.first.payloadMap['seq'] == 0 &&
+          events.last.seqId == e.value &&
+          events.last.payloadMap['kind'] == 'turn/end' &&
+          events.first.seqId == e.value - events.length + 1;
+      client?.requestSync(e.key, e.value, contiguous: complete);
     }
   }
 
@@ -763,11 +791,15 @@ class AppState extends ChangeNotifier {
       c.reconnectNow();
     } else {
       try {
-        await c.rpc(
-          'device.token.get',
-          {},
-          timeout: const Duration(seconds: 5),
-        );
+        final wasOnline = agentOnline;
+        await _checkDesktop(c);
+        if (!identical(client, c) || epoch != _connectionEpoch) return;
+        if (agentOnline) {
+          // The probe already syncs when it transitions offline -> online.
+          if (wasOnline) onReconnected();
+          return;
+        }
+        c.reconnectNow();
       } catch (_) {
         if (!identical(client, c) || epoch != _connectionEpoch) return;
         c.reconnectNow();
@@ -779,8 +811,8 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (!identical(client, c) || !c.isOpen) return;
-    await _checkDesktop(c);
-    onReconnected();
+    // onHandshakeOk performs the check and catch-up on a new connection.
+    if (!agentOnline) await _checkDesktop(c);
   }
 
   /// 发送 prompt（sessionId 为空则由 agent 新建会话；modelId 缺省用
@@ -886,6 +918,10 @@ class AppState extends ChangeNotifier {
     return c
         .rpc(CmdAction.sessionPrompt, {
           if (sessionId != null) 'sessionId': sessionId,
+          if (sessionId != null && hostCapabilities['inlineQueue'] == true &&
+              hostCapabilities['session.queue'] == true &&
+              (atts.isEmpty || hostCapabilities['imageQueue'] == true))
+            'handoffId': newId(),
           if (projectId != null) 'projectId': projectId,
           if (mid != null && mid.isNotEmpty) 'modelId': mid,
           'prompt': text,
@@ -893,6 +929,7 @@ class AppState extends ChangeNotifier {
           if (atts.isNotEmpty && hostKind == HostKind.codex) 'supportsImageQueue': true,
         }, sessionId: sessionId)
         .then((resp) {
+          if (!identical(c, client)) throw StateError(AppL10n.i.desktopUnavailable);
           if (resp.payloadMap['ok'] == true) pendingAttachments.removeWhere(sent.contains);
           notifyListeners();
           return resp;

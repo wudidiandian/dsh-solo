@@ -343,6 +343,13 @@ class AppL10n {
           '작업 실패: $error',
         );
   String get thinking => _t('正在思考…', 'Thinking…', '考え中…', '생각 중…');
+  String get sendingPrompt => _t('发送中…', 'Sending…', '送信中…', '전송 중…');
+  String get promptUnconfirmed => _t(
+    '未收到发送确认。请先查看会话，避免重复发送。',
+    'Delivery unconfirmed. Check the conversation before resending.',
+    '送信を確認できません。再送前に会話を確認してください。',
+    '전송을 확인하지 못했습니다. 다시 보내기 전에 대화를 확인하세요.',
+  );
   String get pickModel => _t('选择模型', 'Pick model', 'モデルを選択', '모델 선택');
   String get followDesktopDefault =>
       _t('跟随电脑端默认', 'Follow desktop default', 'PCの既定値を使用', 'PC 기본값 사용');

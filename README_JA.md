@@ -6,9 +6,9 @@
 
 スマートフォンからパソコンの **Codex、Antigravity CLI、DeepSeek Harness** を操作できます。外出先でプロジェクトを選んで作業を依頼し、返信を確認できます。ツールの実行とモデルの認証はパソコン側で行います。
 
-**v0.1.11** · [Windows x64 ワークステーション](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/DSH-SOLO-Windows-x64.exe) · [Android APK](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo.apk) · [iOS TestFlight](https://testflight.apple.com/join/fjtvUWkU) · [リリースノート](docs/releases/v0.1.11.md)
+**v0.1.12** · [Windows x64 ワークステーション](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.12/DSH-SOLO-Windows-x64.exe) · [Android APK](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.12/dsh-solo.apk) · [iOS TestFlight](https://testflight.apple.com/join/fjtvUWkU) · [リリースノート](docs/releases/v0.1.12.md)
 
-**0.1.11 の新機能** · Android アプリとワークステーションを両方更新してください。画像入力に対応したモデルを選び、Codex のチャットで **＋** をタップして撮影するか、画像を選択します。1 回に最大 3 枚（各 10 MiB まで）送信でき、テキストは省略できます。**設定 → 言語** でシステム設定に従うか、日本語、簡体字中国語、英語、韓国語を選べます。
+**0.1.12 の変更点** · Windows ワークステーションと Android アプリを一緒に更新してください。Codex でカスタムプロバイダーのモデル候補を表示できるようになりました。プロジェクトの検出に失敗すると、前回共有したフォルダーであることを明示します。再接続時や PC での会話の再開時に通信の往復を減らしました。
 
 <a href="docs/videos/guide-0.1.11-ja.mp4"><img src="docs/screenshots/v0.1.11/ja-guide.png" alt="54 秒の操作ガイドを見る" width="900"></a>
 
@@ -58,7 +58,7 @@
 ## Antigravity と DeepSeek
 
 - Antigravity は `agy` をインストールしてログインし、プロジェクトへの書き込みを許可します。CLI の履歴はワークステーションの **打开 CLI 会话** から確認できます。
-- DeepSeek Harness の「プラグイン → プラグインを追加」で `dsh-solo-agent` を入力します。インストール後にアプリを完全に終了して再起動し、スマートフォンのペアリング画面で QR コードを読み取ります。[オフライン版](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.11/dsh-solo-agent-0.1.11.tgz)を使う場合は展開して `package.json` があるフォルダを指定します。
+- DeepSeek Harness の「プラグイン → プラグインを追加」で `dsh-solo-agent` を入力します。インストール後にアプリを完全に終了して再起動し、スマートフォンのペアリング画面で QR コードを読み取ります。[オフライン版](https://github.com/wudidiandian/dsh-solo/releases/download/v0.1.12/dsh-solo-agent-0.1.12.tgz)を使う場合は展開して `package.json` があるフォルダを指定します。
 - 独立モードではプラグインを無効にして Harness を再起動し、ワークステーションの DeepSeek Harness タブでフォルダを追加し、書き込みを許可します。プラグインの動作中は別の QR コードを発行できません。
 
 <details>

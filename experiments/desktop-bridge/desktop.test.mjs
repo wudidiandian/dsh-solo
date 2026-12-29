@@ -5,12 +5,34 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, readdirSync, unlinkSync, rmdirSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, unlinkSync, rmdirSync } from 'node:fs'
+import { PNG } from 'pngjs'
 import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { setTimeout as wait } from 'node:timers/promises'
 import { WebSocketServer } from 'ws'
+
+test('desktop icon has transparent corners at every Windows size', () => {
+  const dir = new URL('../../.generated/desktop-bridge/DSH-SOLO/', import.meta.url)
+  function verify(bytes) {
+    const { width, height, data } = PNG.sync.read(bytes)
+    assert.equal(width, height)
+    for (const x of [0, width - 1]) for (const y of [0, height - 1]) {
+      assert.equal(data[(y * width + x) * 4 + 3], 0)
+    }
+    assert.equal(data[(width * height / 2 + width / 2) * 4 + 3], 255)
+  }
+  verify(readFileSync(new URL('Workstation.png', dir)))
+  const ico = readFileSync(new URL('Workstation.ico', dir))
+  const count = ico.readUInt16LE(4)
+  assert.ok(count > 0)
+  for (let i = 0; i < count; i++) {
+    const entry = 6 + 16 * i
+    const offset = ico.readUInt32LE(entry + 12)
+    verify(ico.subarray(offset, offset + ico.readUInt32LE(entry + 8)))
+  }
+})
 
 test('desktop control: two independent QR codes, reset, stop and resume', async t => {
   const real = process.env.DSH_TEST_DESKTOP === '1'
@@ -129,6 +151,31 @@ test('desktop control: two independent QR codes, reset, stop and resume', async 
   }
   const a = card('codex'), b = card('antigravity')
   if (!real) {
+    const prefs = join(root, '.dsh-solo', 'desktop-bridge', 'codex')
+    mkdirSync(prefs, {recursive:true})
+    writeFileSync(join(prefs, 'desktop.json'), JSON.stringify({paths:[project]}))
+    const script = join(root, 'app-server')
+    const original = readFileSync(script, 'utf8')
+    writeFileSync(script, 'process.exit(1)')
+    a.send('scan')
+    const failed = await a.get('list')
+    assert.equal(failed.projectScanOk, false)
+    assert.equal(failed.initialized, false)
+    assert.match(failed.message, /仅显示上次共享/)
+    assert.equal(failed.discoveredCount, 0)
+    assert.equal(failed.folders.length, 1)
+    const secondRoot = join(root, 'new-project')
+    mkdirSync(secondRoot)
+    const rows = [project, secondRoot].map((path,i)=>({id:String(i),roots:[{path}]}))
+    writeFileSync(script, original.replace('data:[]', 'data:' + JSON.stringify(rows)))
+    a.send('scan')
+    const refreshed = await a.get('list')
+    assert.equal(refreshed.projectScanOk, true)
+    assert.equal(refreshed.initialized, true)
+    assert.equal(refreshed.discoveredCount, 2)
+    assert.equal(refreshed.folders.length, 2)
+    assert.deepEqual(refreshed.selected, failed.selected)
+    writeFileSync(script, original)
     b.send('login')
     assert.equal(new URL((await b.get('url')).link).hostname, 'accounts.google.com')
     b.send('code', { code: 'fixture' })
